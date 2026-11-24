@@ -1,5 +1,12 @@
 # rarefolio-market
 
+## Current state (verified 2026-11-23)
+
+- Repo is PUBLIC. Server facts and handoffs for this project live in the private sibling `01_rarefolio.io`.
+- Deploy: every push to `main` runs `.github/workflows/deploy.yml`. Pushing IS deploying. Last run success 2026-11-03.
+- Live vs repo 2026-11-23: 0 tracked files differ. 5 tracked files not live (four `scripts/` runbooks/audits plus `scripts/.htaccess`). Live-only: `sidecar/node_modules`, `sidecar/dist`, `sidecar/.env`, logs, `dist/`, `_tmp_cutover_probe.php` (server-side runtime, never in git).
+- Last code change 2026-07 (wallet connect, order-status delivered state). No work since the M: folder move.
+
 ## Server
 
 > **This repository is PUBLIC on GitHub.** No host, cPanel username, webroot, key name, or

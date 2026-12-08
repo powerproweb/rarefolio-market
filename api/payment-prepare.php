@@ -18,6 +18,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../src/Config.php';
+require_once __DIR__ . '/../src/Sales.php';
 require_once __DIR__ . '/../src/Db.php';
 require_once __DIR__ . '/../src/Api/Cors.php';
 require_once __DIR__ . '/../src/Api/RateLimit.php';
@@ -28,6 +29,7 @@ use RareFolio\Db;
 use RareFolio\Api\Cors;
 use RareFolio\Api\RateLimit;
 use RareFolio\Sidecar\Client as SidecarClient;
+use RareFolio\Sales;
 
 Config::load(__DIR__ . '/../.env');
 Cors::apply();
@@ -35,6 +37,15 @@ RateLimit::enforce('payment-prepare');
 
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 if ($method === 'OPTIONS') { http_response_code(204); exit; }
+
+// Purchases paused: Blockfrost keys are offline until a replacement provider is in.
+if (Sales::PURCHASES_PAUSED) {
+    http_response_code(503);
+    header('Content-Type: application/json');
+    header('Retry-After: 86400');
+    echo json_encode(['ok' => false, 'error' => Sales::PAUSED_MESSAGE]);
+    exit;
+}
 if ($method !== 'POST') {
     http_response_code(405);
     header('Allow: POST, OPTIONS');

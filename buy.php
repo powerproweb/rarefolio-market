@@ -12,12 +12,14 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/src/Config.php';
+require_once __DIR__ . '/src/Sales.php';
 require_once __DIR__ . '/src/Db.php';
 require_once __DIR__ . '/src/Cip25/Reader.php';
 
 use RareFolio\Config;
 use RareFolio\Cip25\Reader;
 use RareFolio\Db;
+use RareFolio\Sales;
 
 Config::load(__DIR__ . '/.env');
 
@@ -287,7 +289,13 @@ $pageTitle = $token ? h($token['title']) . ' — RareFolio' : 'Purchase — Rare
       <p class="buy-desc"><?= h($descText) ?></p>
     <?php endif; ?>
 
-    <?php if (!$token['price_lovelace'] || !$token['split_wallet_addr']): ?>
+    <?php if (Sales::PURCHASES_PAUSED): ?>
+      <div class="buy-section">
+        <h3>Purchases paused</h3>
+        <p style="color:#cbd5e0;margin:0;"><?= h(Sales::PAUSED_MESSAGE) ?></p>
+      </div>
+
+    <?php elseif (!$token['price_lovelace'] || !$token['split_wallet_addr']): ?>
       <!-- No price or no split wallet configured -->
       <div class="buy-section">
         <h3>How to purchase</h3>

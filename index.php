@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/src/Sales.php';
+
 function h(?string $value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -307,6 +309,7 @@ $apiListingsPath = '/api/v1/listings';
 
   var MAIN_SITE = <?= json_encode($mainSiteUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>;
   var API_LISTINGS = <?= json_encode($apiListingsPath, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>;
+  var PURCHASES_PAUSED = <?= \RareFolio\Sales::PURCHASES_PAUSED ? 'true' : 'false' ?>;
   var PAGE_LIMIT = 100;
   var MAX_PAGES = 20;
   var LAYOUTS = ['gallery', 'compact', 'spotlight', 'table'];
@@ -590,7 +593,7 @@ $apiListingsPath = '/api/v1/listings';
         + '</div>'
         + '<div class="mk-price">' + price + '</div>'
         + '<div class="mk-actions-row">'
-        + '<a class="btn primary" href="' + buyUrl + '">Purchase</a>'
+        + '<a class="btn primary" href="' + buyUrl + '">' + (PURCHASES_PAUSED ? 'View' : 'Purchase') + '</a>'
         + '<a class="btn" href="' + verifyUrl + '" target="_blank" rel="noopener">Verify</a>'
         + '</div>'
         + '<div style="margin-top:.58rem;color:#78839a;font-size:.78rem;">Updated: ' + updated + '</div>'

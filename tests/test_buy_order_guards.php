@@ -34,19 +34,26 @@ $otherStake = str_repeat('cd', 28);
 
 t('bech32 decodes to CIP-19 bytes', fn() => check(bin2hex((string) Address::bytes($bech)) === $hex, 'bytes mismatch'));
 t('bad bech32 checksum is rejected', fn() => check(Address::bytes(substr($bech, 0, -1) . 'q') === null, 'accepted bad checksum'));
-t('hex (CIP-30) and bech32 forms match', fn() => check(Address::sameWallet($hex, $bech), 'no match'));
-t('same stake key, other payment key matches', fn() => check(Address::sameWallet('01' . $otherPay . $stake, $bech), 'no match'));
-t('enterprise address with same payment key matches', fn() => check(Address::sameWallet('61' . $pay, $bech), 'no match'));
-t('unrelated wallet does not match', fn() => check(!Address::sameWallet('01' . $otherPay . $otherStake, $bech), 'matched'));
-t('enterprise vs base with other payment key does not match', fn() => check(!Address::sameWallet('61' . $otherPay, $bech), 'matched'));
+t('hex (CIP-30) and bech32 forms share a payment key', fn() => check(Address::samePaymentKey($hex, $bech), 'no match'));
+t('enterprise address with same payment key matches', fn() => check(Address::samePaymentKey('61' . $pay, $bech), 'no match'));
+t('same stake key, other payment key is not the same payment key', fn() => check(!Address::samePaymentKey('01' . $otherPay . $stake, $bech), 'matched'));
+t('same stake key is detected as a stake match', fn() => check(Address::sameStakeKey('01' . $otherPay . $stake, $bech), 'no match'));
+t('unrelated wallet does not match', fn() => check(!Address::samePaymentKey('01' . $otherPay . $otherStake, $bech) && !Address::sameStakeKey('01' . $otherPay . $otherStake, $bech), 'matched'));
+t('enterprise vs base with other payment key does not match', fn() => check(!Address::samePaymentKey('61' . $otherPay, $bech), 'matched'));
 
-t('paidFrom: input from buyer wallet passes', fn() => check(Address::paidFrom(
-    ['inputs' => [['address' => $bech, 'amount' => []]]], $hex), 'rejected'));
-t('paidFrom: someone else\'s tx is refused (front-run)', fn() => check(!Address::paidFrom(
-    ['inputs' => [['address' => $bech]]], '01' . $otherPay . $otherStake), 'accepted'));
-t('paidFrom: collateral/reference inputs do not count', fn() => check(!Address::paidFrom(
-    ['inputs' => [['address' => $bech, 'collateral' => true], ['address' => $bech, 'reference' => true]]], $hex), 'accepted'));
-t('paidFrom: no inputs is refused', fn() => check(!Address::paidFrom([], $hex), 'accepted'));
+t('delivery: payment-key match delivers to the buyer address', fn() => check(Address::deliveryAddress(
+    ['inputs' => [['address' => $bech, 'amount' => []]]], $hex) === $hex, 'wrong address'));
+t('delivery: mixed address (attacker payment key + victim stake key) never gets the NFT', function () use ($bech, $otherPay, $stake) {
+    $mixed = '01' . $otherPay . $stake;
+    $to = Address::deliveryAddress(['inputs' => [['address' => $bech]]], $mixed);
+    check($to !== $mixed, 'delivered to the client-supplied mixed address');
+    check($to === $bech, 'stake-only match must deliver to the spent input address');
+});
+t('delivery: someone else\'s tx is refused (front-run)', fn() => check(Address::deliveryAddress(
+    ['inputs' => [['address' => $bech]]], '01' . $otherPay . $otherStake) === null, 'accepted'));
+t('delivery: collateral/reference inputs do not count', fn() => check(Address::deliveryAddress(
+    ['inputs' => [['address' => $bech, 'collateral' => true], ['address' => $bech, 'reference' => true]]], $hex) === null, 'accepted'));
+t('delivery: no inputs is refused', fn() => check(Address::deliveryAddress([], $hex) === null, 'accepted'));
 
 $ok = ['qap_check' => '', 'human_target_value' => 76, 'human_slider_value' => 100, 'human_elapsed_ms' => 2000];
 t('human check passes a real submission', fn() => check(HumanCheck::failure($ok) === null, 'refused'));

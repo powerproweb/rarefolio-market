@@ -493,6 +493,7 @@ function status(msg, ok = true, el = 'wallet-status') {
 
 document.getElementById('btn-connect-pay')?.addEventListener('click', async () => {
     const btn = document.getElementById('btn-connect-pay');
+    let paidTx = '';
     const human = humanFields('chk-wallet', 'hc-wallet');
     const notReady = humanNotReady(human);
     if (notReady) { status(notReady, false); return; }
@@ -542,9 +543,12 @@ document.getElementById('btn-connect-pay')?.addEventListener('click', async () =
         status('Submitting to Cardano…');
         const txHash = await api.submitTx(signedTx);
         log(`Submitted. tx_hash: ${txHash}`);
-        // If recording fails below, option 3 can confirm with this hash.
+        // If recording fails below, option 3 can confirm with this hash and address.
         const txField = document.getElementById('field-tx-hash');
         if (txField) txField.value = txHash;
+        const addrField = document.getElementById('field-buyer-addr');
+        if (addrField) addrField.value = buyerAddr;
+        paidTx = txHash;
 
         // 5. Create order
         status('Recording your order…');
@@ -571,7 +575,9 @@ document.getElementById('btn-connect-pay')?.addEventListener('click', async () =
 
     } catch (e) {
         resetCaptcha('hc-wallet');
-        status('Error: ' + (e?.message ?? String(e)), false);
+        // Payment already sent: never pay twice, finish with option 3 (filled in above).
+        const hint = paidTx ? ' Your payment was sent. Do not pay again: wait a minute, then press "Confirm my order" in option 3 below.' : '';
+        status('Error: ' + (e?.message ?? String(e)) + hint, false);
         log('ERROR: ' + (e?.message ?? String(e)));
     } finally {
         btn.disabled = false;
@@ -585,7 +591,8 @@ document.getElementById('btn-confirm-order')?.addEventListener('click', async ()
     const txHash    = document.getElementById('field-tx-hash')?.value.trim();
     const statusEl  = document.getElementById('order-status');
 
-    if (!buyerAddr || !buyerAddr.startsWith('addr')) {
+    // bech32 (addr...) or the hex form a CIP-30 wallet returns.
+    if (!buyerAddr || !(buyerAddr.startsWith('addr') || /^[0-9a-f]{58,}$/i.test(buyerAddr))) {
         statusEl.innerHTML = '<span style="color:#fc8181">Please enter a valid Cardano address (starts with addr).</span>';
         return;
     }

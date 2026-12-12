@@ -99,6 +99,8 @@ $chainTxHash = null;       // set once the sidecar returns a submitted tx hash
 $submitAttempted = false;  // set right before a sidecar call that can submit
 $mintPolicyId = null;
 $mintAssetNameHex = null;
+$retryOrderId = 0;         // a 'retryable' failed order for this same payment, reused below
+const RETRYABLE_PREFIX = 'retryable: ';
 
 try {
     $pdo = Db::pdo();
@@ -139,7 +141,7 @@ try {
 
     // Idempotency replay for exact tuple (token, payment tx hash).
     $existingStmt = $pdo->prepare(
-        "SELECT id, status
+        "SELECT id, status, failure_reason
            FROM qd_orders
           WHERE rarefolio_token_id = ?
             AND order_tx_hash = ?
@@ -149,6 +151,13 @@ try {
     );
     $existingStmt->execute([$tokenId, $txHash]);
     $existing = $existingStmt->fetch();
+    // A paid order that failed before any submit keeps the token reserved and
+    // may be retried with the same payment tx; every other state is replayed.
+    if ($existing && (string)$existing['status'] === 'failed'
+        && str_starts_with((string)($existing['failure_reason'] ?? ''), RETRYABLE_PREFIX)) {
+        $retryOrderId = (int)$existing['id'];
+        $existing = false;
+    }
     if ($existing) {
         if ($pdo->inTransaction()) $pdo->commit();
 
@@ -184,7 +193,7 @@ try {
     );
     $dupTxStmt->execute([$txHash]);
     $duplicate = $dupTxStmt->fetch();
-    if ($duplicate) {
+    if ($duplicate && (int)$duplicate['id'] !== $retryOrderId) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         http_response_code(409);
         echo json_encode([
@@ -232,7 +241,9 @@ try {
         echo json_encode(['ok' => false, 'error' => 'token is not in a purchasable primary-sale state']);
         exit;
     }
-    if ((string)($token['listing_status'] ?? 'none') !== 'listed_fixed') {
+    // A retry finds the token still reserved ('none') for its own order.
+    $listingStatus = (string)($token['listing_status'] ?? 'none');
+    if ($listingStatus !== 'listed_fixed' && !($retryOrderId > 0 && $listingStatus === 'none')) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         http_response_code(409);
         echo json_encode(['ok' => false, 'error' => 'token is not currently active for purchase']);
@@ -301,6 +312,8 @@ try {
 
     try {
         $paymentVerification = verifyPaymentToSplitWallet($txHash, $splitAddr, $priceLovelace, $buyerAddr);
+        // Deliver only where the payer can spend (see Address::deliveryAddress).
+        $buyerAddr = $paymentVerification['deliver_addr'];
     } catch (RuntimeException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         $status = (int)$e->getCode();
@@ -319,38 +332,64 @@ try {
     $platformLovelace = (int)round($priceLovelace * $platformPct / 100);
     $sellerNet = $priceLovelace - $royaltyLovelace - $platformLovelace;
 
-    // Create pending order row first.
-    $pdo->prepare(
-        "INSERT INTO qd_orders
-            (listing_id, nft_id, rarefolio_token_id,
-             buyer_addr, seller_addr,
-             sale_amount_lovelace, platform_fee_lovelace,
-             creator_royalty_lovelace, seller_net_lovelace,
-             creator_addr, platform_addr,
-             order_tx_hash, block_height, status, failure_reason)
-         VALUES
-            (:listing_id, :nft_id, :tid,
-             :buyer, :seller,
-             :sale, :platform_fee,
-             :royalty, :net,
-             :creator, :platform,
-             :tx, :block_height, 'pending', NULL)"
-    )->execute([
-        ':listing_id'   => $listingId,
-        ':nft_id'       => (int)$token['nft_id'],
-        ':tid'          => $tokenId,
-        ':buyer'        => $buyerAddr,
-        ':seller'       => $splitAddr,
-        ':sale'         => $priceLovelace,
-        ':platform_fee' => $platformLovelace,
-        ':royalty'      => $royaltyLovelace,
-        ':net'          => $sellerNet,
-        ':creator'      => $splitAddr,
-        ':platform'     => $splitAddr,
-        ':tx'           => $txHash,
-        ':block_height' => $paymentVerification['block_height'],
-    ]);
-    $orderId = (int)$pdo->lastInsertId();
+    // Create pending order row first (or reopen the retryable one).
+    if ($retryOrderId > 0) {
+        $pdo->prepare(
+            "UPDATE qd_orders
+                SET listing_id = :listing_id, buyer_addr = :buyer, seller_addr = :seller,
+                    sale_amount_lovelace = :sale, platform_fee_lovelace = :platform_fee,
+                    creator_royalty_lovelace = :royalty, seller_net_lovelace = :net,
+                    creator_addr = :creator, platform_addr = :platform,
+                    block_height = :block_height, status = 'pending', failure_reason = NULL,
+                    updated_at = NOW()
+              WHERE id = :id"
+        )->execute([
+            ':listing_id'   => $listingId,
+            ':buyer'        => $buyerAddr,
+            ':seller'       => $splitAddr,
+            ':sale'         => $priceLovelace,
+            ':platform_fee' => $platformLovelace,
+            ':royalty'      => $royaltyLovelace,
+            ':net'          => $sellerNet,
+            ':creator'      => $splitAddr,
+            ':platform'     => $splitAddr,
+            ':block_height' => $paymentVerification['block_height'],
+            ':id'           => $retryOrderId,
+        ]);
+        $orderId = $retryOrderId;
+    } else {
+        $pdo->prepare(
+            "INSERT INTO qd_orders
+                (listing_id, nft_id, rarefolio_token_id,
+                 buyer_addr, seller_addr,
+                 sale_amount_lovelace, platform_fee_lovelace,
+                 creator_royalty_lovelace, seller_net_lovelace,
+                 creator_addr, platform_addr,
+                 order_tx_hash, block_height, status, failure_reason)
+             VALUES
+                (:listing_id, :nft_id, :tid,
+                 :buyer, :seller,
+                 :sale, :platform_fee,
+                 :royalty, :net,
+                 :creator, :platform,
+                 :tx, :block_height, 'pending', NULL)"
+        )->execute([
+            ':listing_id'   => $listingId,
+            ':nft_id'       => (int)$token['nft_id'],
+            ':tid'          => $tokenId,
+            ':buyer'        => $buyerAddr,
+            ':seller'       => $splitAddr,
+            ':sale'         => $priceLovelace,
+            ':platform_fee' => $platformLovelace,
+            ':royalty'      => $royaltyLovelace,
+            ':net'          => $sellerNet,
+            ':creator'      => $splitAddr,
+            ':platform'     => $splitAddr,
+            ':tx'           => $txHash,
+            ':block_height' => $paymentVerification['block_height'],
+        ]);
+        $orderId = (int)$pdo->lastInsertId();
+    }
 
     // Reserve token from any parallel checkouts while orchestration runs.
     $pdo->prepare(
@@ -544,43 +583,50 @@ try {
         }
 
         try {
-            $pdo->prepare(
-                "UPDATE qd_orders
-                    SET status = 'failed',
-                        failure_reason = :reason,
-                        updated_at = NOW()
-                  WHERE id = :id"
-            )->execute([
-                ':reason' => $submitAttempted ? mb_substr('submit outcome unknown: ' . $failureReason, 0, 1800) : $failureReason,
-                ':id'     => $orderId,
-            ]);
-            // Nothing reached the sidecar's submit step: put the token back on sale.
-            // If a submit was attempted, leave it delisted for ops to check the chain.
-            if (!$submitAttempted) {
+            if ($submitAttempted) {
+                // The tx may be on chain: keep the order 'pending' (active, so it
+                // blocks other buyers and stays off any refund list) until ops
+                // checks the chain. The token stays delisted.
                 $pdo->prepare(
-                    "UPDATE qd_tokens
-                        SET listing_status = 'listed_fixed',
+                    "UPDATE qd_orders
+                        SET status = 'pending',
+                            failure_reason = :reason,
                             updated_at = NOW()
-                      WHERE id = ?
-                        AND listing_status = 'none'
-                        AND primary_sale_status IN ('unminted','minted')"
-                )->execute([$nftId]);
+                      WHERE id = :id"
+                )->execute([
+                    ':reason' => mb_substr('submit outcome unknown, check chain before any refund: ' . $failureReason, 0, 1800),
+                    ':id'     => $orderId,
+                ]);
+            } else {
+                // Paid and verified, nothing submitted: keep the token reserved
+                // for this buyer, who can retry with the same payment tx. Ops
+                // sees it under 'failed' and refunds only if the retry never lands.
+                $pdo->prepare(
+                    "UPDATE qd_orders
+                        SET status = 'failed',
+                            failure_reason = :reason,
+                            updated_at = NOW()
+                      WHERE id = :id"
+                )->execute([
+                    ':reason' => mb_substr(RETRYABLE_PREFIX . 'paid, not delivered, retry or refund: ' . $failureReason, 0, 1800),
+                    ':id'     => $orderId,
+                ]);
             }
         } catch (Throwable) {}
+
+        error_log('[buy-order] ERROR: ' . $e->getMessage());
+        http_response_code(502);
+        echo json_encode([
+            'ok'       => false,
+            'order_id' => $orderId,
+            'error'    => $submitAttempted
+                ? 'your payment is recorded and delivery is being checked, please do not pay again'
+                : 'your payment is recorded but delivery failed, please try confirming again in a few minutes with the same transaction hash',
+        ]);
+        exit;
     }
 
     error_log('[buy-order] ERROR: ' . $e->getMessage());
-    if (str_contains(strtolower($errorMessage), 'sidecar mint orchestration failed')) {
-        http_response_code(502);
-        echo json_encode(['ok' => false, 'error' => 'mint orchestration failed, order marked failed for review']);
-        exit;
-    }
-    if (str_contains(strtolower($errorMessage), 'custody delivery failed')) {
-        http_response_code(502);
-        echo json_encode(['ok' => false, 'error' => 'delivery failed, order marked failed for review']);
-        exit;
-    }
-
     http_response_code(500);
     echo json_encode(['ok' => false, 'error' => 'server error creating order']);
 }
@@ -633,7 +679,7 @@ function resolveAssetNameUtf8(string $assetNameUtf8, string $assetNameHex, strin
 }
 
 /**
- * @return array{block_height:int, received_lovelace:int}
+ * @return array{deliver_addr:string, block_height:int, received_lovelace:int}
  */
 function verifyPaymentToSplitWallet(string $txHash, string $splitAddr, int $expectedLovelace, string $buyerAddr): array
 {
@@ -667,11 +713,13 @@ function verifyPaymentToSplitWallet(string $txHash, string $splitAddr, int $expe
     }
     // Bind the payment to its sender: anyone can read a tx hash off the chain,
     // so the NFT only goes to the wallet that actually spent the inputs.
-    if (!Address::paidFrom($utxos, $buyerAddr)) {
+    $deliverAddr = Address::deliveryAddress($utxos, $buyerAddr);
+    if ($deliverAddr === null) {
         throw new RuntimeException('payment was not sent from this wallet address, enter the address of the wallet you paid from', 409);
     }
 
     return [
+        'deliver_addr'      => $deliverAddr,
         'block_height'      => (int)($tx['block_height'] ?? 0),
         'received_lovelace' => $receivedLovelace,
     ];

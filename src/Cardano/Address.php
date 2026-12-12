@@ -7,9 +7,9 @@ namespace RareFolio\Cardano;
  * Minimal Cardano address helpers for binding a payment to its sender.
  *
  * Accepts bech32 (addr1..., addr_test1...) or raw hex (what CIP-30 wallets
- * return). Two addresses are the "same wallet" when they share the payment
- * credential, or when both are base addresses with the same stake credential
- * (HD wallets spread funds over many addresses under one stake key).
+ * return). Only a shared PAYMENT credential proves who can spend an address.
+ * A stake credential is public on chain, so anyone can pair it with their own
+ * payment key; a stake-only match is never trusted as a delivery address.
  */
 final class Address
 {
@@ -27,7 +27,8 @@ final class Address
         return self::bech32Bytes($addr);
     }
 
-    public static function sameWallet(string $a, string $b): bool
+    /** True when both addresses are spendable by the same payment credential. */
+    public static function samePaymentKey(string $a, string $b): bool
     {
         $ba = self::bytes($a);
         $bb = self::bytes($b);
@@ -36,37 +37,49 @@ final class Address
             return trim($a) !== '' && trim($a) === trim($b);
         }
         if ($ba === $bb) return true;
-
-        $ta = ord($ba[0]) >> 4;
-        $tb = ord($bb[0]) >> 4;
         // Shelley types 0..7 all carry a 28-byte payment credential after the header.
-        if ($ta > 7 || $tb > 7 || strlen($ba) < 29 || strlen($bb) < 29) return false;
-        if (substr($ba, 1, 28) === substr($bb, 1, 28)) return true;
-        // Base addresses (types 0..3) carry a 28-byte stake credential next.
-        if ($ta <= 3 && $tb <= 3 && strlen($ba) >= 57 && strlen($bb) >= 57) {
-            return substr($ba, 29, 28) === substr($bb, 29, 28);
-        }
-        return false;
+        if ((ord($ba[0]) >> 4) > 7 || (ord($bb[0]) >> 4) > 7 || strlen($ba) < 29 || strlen($bb) < 29) return false;
+        return substr($ba, 1, 28) === substr($bb, 1, 28);
+    }
+
+    /** True when both are base addresses (types 0..3) with the same stake credential. */
+    public static function sameStakeKey(string $a, string $b): bool
+    {
+        $ba = self::bytes($a);
+        $bb = self::bytes($b);
+        if ($ba === null || $bb === null || strlen($ba) < 57 || strlen($bb) < 57) return false;
+        if ((ord($ba[0]) >> 4) > 3 || (ord($bb[0]) >> 4) > 3) return false;
+        return substr($ba, 29, 28) === substr($bb, 29, 28);
     }
 
     /**
-     * True when at least one spent input of the tx (Blockfrost /txs/{hash}/utxos
-     * shape) came from the buyer's wallet. Collateral and reference inputs are
-     * not spent payments, so they do not count.
+     * Where the NFT may be delivered for this payment tx (Blockfrost
+     * /txs/{hash}/utxos shape), or null when the buyer's wallet did not pay.
+     * A payment-key match returns $buyerAddr. A stake-only match (HD wallet,
+     * other address index) returns the spent input's own address, never the
+     * client-supplied one, so a mixed address built by a front-runner gains
+     * nothing. Collateral and reference inputs are not spent payments.
      *
      * @param array<string,mixed> $txUtxos
      */
-    public static function paidFrom(array $txUtxos, string $buyerAddr): bool
+    public static function deliveryAddress(array $txUtxos, string $buyerAddr): ?string
     {
         $inputs = $txUtxos['inputs'] ?? [];
-        if (!is_array($inputs)) return false;
+        if (!is_array($inputs)) return null;
+        $spent = [];
         foreach ($inputs as $in) {
             if (!is_array($in)) continue;
             if (!empty($in['collateral']) || !empty($in['reference'])) continue;
-            $addr = (string) ($in['address'] ?? '');
-            if ($addr !== '' && self::sameWallet($addr, $buyerAddr)) return true;
+            $addr = trim((string) ($in['address'] ?? ''));
+            if ($addr !== '') $spent[] = $addr;
         }
-        return false;
+        foreach ($spent as $addr) {
+            if (self::samePaymentKey($addr, $buyerAddr)) return $buyerAddr;
+        }
+        foreach ($spent as $addr) {
+            if (self::sameStakeKey($addr, $buyerAddr)) return $addr;
+        }
+        return null;
     }
 
     private static function bech32Bytes(string $addr): ?string

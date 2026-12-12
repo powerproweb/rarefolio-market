@@ -354,6 +354,11 @@ t('POST /api/buy-order.php for unknown token returns 404', function () use ($bas
         'buyer_addr' => 'addr1qexamplebuyeraddressxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
         'tx_hash' => bin2hex(random_bytes(32)),
         'amount_lovelace' => 1000000,
+        // Pass the bot checks (honeypot empty, slider past target, elapsed >= 1200 ms).
+        'qap_check' => '',
+        'human_target_value' => 76,
+        'human_slider_value' => 100,
+        'human_elapsed_ms' => 2000,
     ]);
     if (($resp['status'] ?? 0) !== 404) {
         throw new RuntimeException('expected 404 for unknown token');

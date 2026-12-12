@@ -15,7 +15,9 @@ require_once __DIR__ . '/src/Config.php';
 require_once __DIR__ . '/src/Sales.php';
 require_once __DIR__ . '/src/Db.php';
 require_once __DIR__ . '/src/Cip25/Reader.php';
+require_once __DIR__ . '/src/Api/HumanCheck.php';
 
+use RareFolio\Api\HumanCheck;
 use RareFolio\Config;
 use RareFolio\Cip25\Reader;
 use RareFolio\Db;
@@ -100,16 +102,17 @@ function adaWithUsd(int $lovelace, ?float $usdPerAda, int $adaDecimals = 2): str
     if ($usdPerAda === null) {
         return $label;
     }
-    $usdAmount = $adaAmount * $usdPerAda;
-    return $label . ' ($' . number_format($usdAmount, 2) . ' USD)';
+    return $label . ' (' . usdLabel($lovelace, $usdPerAda) . ')';
 }
+/** USD with CAD beside it. Fixed house rates: 17 MXN per USD, 12.65 MXN per CAD. */
 function usdLabel(int $lovelace, ?float $usdPerAda): ?string
 {
     if ($usdPerAda === null) {
         return null;
     }
     $usdAmount = ($lovelace / 1_000_000) * $usdPerAda;
-    return '$' . number_format($usdAmount, 2) . ' USD';
+    $cadAmount = $usdAmount * 17 / 12.65;
+    return '$' . number_format($usdAmount, 2) . ' USD / $' . number_format($cadAmount, 2) . ' CAD';
 }
 
 function ipfsGateway(string $uri): string
@@ -167,8 +170,10 @@ if ($token) {
 $isSold = $token && in_array($token['primary_sale_status'], ['sold', 'sold_pre_marketplace'], true);
 $sidecarUrl = rtrim((string) Config::get('SIDECAR_BASE_URL', 'http://localhost:4000'), '/');
 $displayUsdPerAda = usdPerAdaRate();
+$hcaptchaOn = HumanCheck::hcaptchaEnabled();
+$hcaptchaSiteKey = HumanCheck::siteKey();
 
-$pageTitle = $token ? h($token['title']) . ' — RareFolio' : 'Purchase — RareFolio';
+$pageTitle = $token ? h($token['title']) . ' | RareFolio' : 'Purchase | RareFolio';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -188,6 +193,7 @@ $pageTitle = $token ? h($token['title']) . ' — RareFolio' : 'Purchase — Rare
   .buy-price    { display:flex; align-items:baseline; flex-wrap:wrap; gap:.55rem; font-size:2rem; font-weight:700; color:#00d4e7; }
   .buy-price-ada { color:#00d4e7; font-weight:700; }
   .buy-price-usd { color:#9ae6b4 !important; font-size:1.1rem; font-weight:400 !important; }
+  .buy-fx-note  { color:#718096; font-size:.8rem; margin:-1rem 0 0; }
   .buy-desc     { color:#cbd5e0; line-height:1.7; }
   .buy-section  { background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1); border-radius:12px; padding:1.5rem; }
   .buy-section h3 { margin:0 0 1rem; font-size:1rem; text-transform:uppercase; letter-spacing:.08em; color:#a0aec0; }
@@ -195,13 +201,18 @@ $pageTitle = $token ? h($token['title']) . ' — RareFolio' : 'Purchase — Rare
   .copy-btn     { margin-top:.5rem; background:transparent; border:1px solid #4a5568; color:#a0aec0; padding:.4rem .9rem; border-radius:6px; cursor:pointer; font-size:.8rem; }
   .copy-btn:hover { border-color:#00d4e7; color:#00d4e7; }
   .pay-status   { margin-top:.75rem; font-size:.85rem; min-height:1.2em; }
-  .rf-input     { width:100%; background:#0a0d17; border:1px solid #2d3748; border-radius:8px; padding:.6rem .9rem; color:#e2e8f0; font-size:.9rem; box-sizing:border-box; }
+  .rf-input     { width:100%; background:#0a0d17; border:1px solid #2d3748; border-radius:8px; padding:.6rem .9rem; color:#e2e8f0; font-size:1rem; box-sizing:border-box; }
   .rf-input:focus { outline:none; border-color:#00d4e7; }
   .btn-primary  { background:#00d4e7; color:#000; border:none; border-radius:8px; padding:.75rem 1.75rem; font-weight:700; font-size:1rem; cursor:pointer; width:100%; }
   .btn-primary:hover { background:#00eeff; }
   .btn-primary:disabled { background:#2d3748; color:#718096; cursor:not-allowed; }
   .sold-badge   { display:inline-block; background:#e53e3e; color:#fff; border-radius:8px; padding:.5rem 1.5rem; font-weight:700; font-size:1.1rem; }
   .step-num     { display:inline-flex; width:1.6rem; height:1.6rem; border-radius:50%; background:#00d4e7; color:#000; font-weight:700; font-size:.8rem; align-items:center; justify-content:center; margin-right:.5rem; }
+  .rf-check     { margin:0 0 16px; }
+  .rf-check label { display:block; font-size:1rem; color:#a0aec0; margin-bottom:8px; }
+  .rf-range     { width:100%; height:44px; margin:0; }
+  .rf-hint      { color:#718096; font-size:.85rem; }
+  .rf-hcaptcha  { margin:0 0 16px; min-height:80px; }
   .alert-ok     { background:rgba(0,212,100,.15); border:1px solid rgba(0,212,100,.4); border-radius:8px; padding:1rem; color:#9ae6b4; }
   .alert-err    { background:rgba(229,62,62,.12); border:1px solid rgba(229,62,62,.4); border-radius:8px; padding:1rem; color:#fc8181; }
   @media(max-width:700px){ .buy-grid{grid-template-columns:1fr;} }
@@ -234,7 +245,7 @@ $pageTitle = $token ? h($token['title']) . ' — RareFolio' : 'Purchase — Rare
            onerror="if(this.dataset.fallbackApplied==='1'){return;}this.dataset.fallbackApplied='1';this.src='<?= h($imgFallbackUri) ?>';"
            style="max-width:360px;border-radius:16px;margin-bottom:1.5rem;display:block;margin-left:auto;margin-right:auto;">
     <?php endif; ?>
-    <span class="sold-badge">SOLD — This piece has found its keeper.</span>
+    <span class="sold-badge">SOLD. This piece has found its keeper.</span>
     <p style="color:#a0aec0;margin-top:1rem;"><?= h($token['title']) ?></p>
     <a href="<?= h($mainSiteUrl) ?>/collections.html" class="btn primary" style="display:inline-block;margin-top:1rem;">← View other pieces</a>
   </div>
@@ -281,6 +292,9 @@ $pageTitle = $token ? h($token['title']) . ' — RareFolio' : 'Purchase — Rare
           <span class="buy-price-usd">(<?= h($displayUsd) ?>)</span>
         <?php endif; ?>
       </div>
+      <?php if ($displayUsd !== null): ?>
+        <p class="buy-fx-note">USD and CAD figures are estimates. The real rate on the day of purchase applies.</p>
+      <?php endif; ?>
     <?php else: ?>
       <div class="buy-price" style="font-size:1.2rem;color:#a0aec0;">Price on request</div>
     <?php endif; ?>
@@ -319,6 +333,15 @@ $pageTitle = $token ? h($token['title']) . ' — RareFolio' : 'Purchase — Rare
         <p style="color:#a0aec0;font-size:.85rem;margin:0 0 1rem;">
           Works with Eternl, Lace, Nami, Typhon, and other CIP-30 wallets.
         </p>
+        <div class="rf-check">
+          <label for="chk-wallet">Quick human check: slide to 100%</label>
+          <input class="rf-range" id="chk-wallet" type="range" min="0" max="100" value="0" step="1"
+                 oninput="document.getElementById('chk-wallet-v').textContent=this.value+'%'">
+          <small class="rf-hint" id="chk-wallet-v">0%</small>
+        </div>
+        <?php if ($hcaptchaOn): ?>
+          <div class="rf-hcaptcha" id="hc-wallet" data-sitekey="<?= h($hcaptchaSiteKey) ?>"></div>
+        <?php endif; ?>
         <button class="btn-primary" id="btn-connect-pay">
           Connect Wallet &amp; Pay <?= h($priceDisplay) ?>
         </button>
@@ -343,15 +366,33 @@ $pageTitle = $token ? h($token['title']) . ' — RareFolio' : 'Purchase — Rare
       <!-- Option 3: I already paid -->
       <div class="buy-section">
         <h3><span class="step-num">3</span> I've Already Sent Payment</h3>
+        <noscript>
+          <p style="color:#cbd5e0;">This form needs JavaScript. Email
+            <a href="mailto:support@rarefolio.io" style="color:#00d4e7;">support@rarefolio.io</a>
+            with your transaction hash and the address of the wallet you paid from, and we will confirm your order.</p>
+        </noscript>
         <div id="order-form">
+          <!-- Honeypot: hidden from real visitors, the API rejects any submission that fills it. -->
+          <div style="position:absolute;left:-9999px" aria-hidden="true">
+            <label for="field-qap">Leave this empty</label>
+            <input id="field-qap" name="qap_check" tabindex="-1" autocomplete="off"></div>
           <div style="margin-bottom:.75rem">
-            <label style="font-size:.85rem;color:#a0aec0;display:block;margin-bottom:.3rem">Your Cardano wallet address (where to send the NFT)</label>
+            <label style="font-size:.85rem;color:#a0aec0;display:block;margin-bottom:.3rem">Your Cardano wallet address (the wallet you paid from; the NFT is sent here)</label>
             <input class="rf-input" type="text" id="field-buyer-addr" placeholder="addr1...">
           </div>
           <div style="margin-bottom:1rem">
             <label style="font-size:.85rem;color:#a0aec0;display:block;margin-bottom:.3rem">Transaction hash of your payment</label>
             <input class="rf-input" type="text" id="field-tx-hash" placeholder="64-character hex">
           </div>
+          <div class="rf-check">
+            <label for="chk-manual">Quick human check: slide to 100%</label>
+            <input class="rf-range" id="chk-manual" type="range" min="0" max="100" value="0" step="1"
+                   oninput="document.getElementById('chk-manual-v').textContent=this.value+'%'">
+            <small class="rf-hint" id="chk-manual-v">0%</small>
+          </div>
+          <?php if ($hcaptchaOn): ?>
+            <div class="rf-hcaptcha" id="hc-manual" data-sitekey="<?= h($hcaptchaSiteKey) ?>"></div>
+          <?php endif; ?>
           <button class="btn-primary" id="btn-confirm-order">Confirm my order</button>
           <div id="order-status" style="margin-top:.75rem"></div>
         </div>
@@ -386,6 +427,39 @@ const SPLIT_ADDR     = <?= json_encode($token['split_wallet_addr']) ?>;
 const ORDER_API           = '/api/buy-order.php';
 const PAYMENT_PREPARE_API  = '/api/payment-prepare.php';  // server-side proxy to sidecar /payment/prepare
 
+// --- Bot checks (the server re-checks every value) ---
+const HCAPTCHA_ON   = <?= $hcaptchaOn ? 'true' : 'false' ?>;
+const HUMAN_TARGET  = 60 + Math.floor(Math.random() * 33);
+const PAGE_T0       = Date.now();
+window.rfHcaptchaLoad = () => {
+    document.querySelectorAll('.rf-hcaptcha').forEach(el => {
+        el.dataset.widgetId = hcaptcha.render(el, { sitekey: el.dataset.sitekey });
+    });
+};
+function hcaptchaToken(hcId) {
+    const el = document.getElementById(hcId);
+    if (!window.hcaptcha || !el || el.dataset.widgetId === undefined) return '';
+    return hcaptcha.getResponse(el.dataset.widgetId) || '';
+}
+function resetCaptcha(hcId) {
+    const el = document.getElementById(hcId);
+    if (window.hcaptcha && el && el.dataset.widgetId !== undefined) hcaptcha.reset(el.dataset.widgetId);
+}
+function humanFields(sliderId, hcId) {
+    return {
+        qap_check:            document.getElementById('field-qap')?.value || '',
+        human_slider_value:   +(document.getElementById(sliderId)?.value || 0),
+        human_target_value:   HUMAN_TARGET,
+        human_elapsed_ms:     Date.now() - PAGE_T0,
+        'h-captcha-response': hcaptchaToken(hcId),
+    };
+}
+function humanNotReady(f) {
+    if (f.human_slider_value < 100) return 'Please slide the human check to 100% first.';
+    if (HCAPTCHA_ON && !f['h-captcha-response']) return 'Please complete the captcha first.';
+    return null;
+}
+
 // Copy address
 function copyAddr() {
     navigator.clipboard.writeText(SPLIT_ADDR).then(() => {
@@ -419,6 +493,9 @@ function status(msg, ok = true, el = 'wallet-status') {
 
 document.getElementById('btn-connect-pay')?.addEventListener('click', async () => {
     const btn = document.getElementById('btn-connect-pay');
+    const human = humanFields('chk-wallet', 'hc-wallet');
+    const notReady = humanNotReady(human);
+    if (notReady) { status(notReady, false); return; }
     btn.disabled = true;
     status('Connecting wallet…');
     document.getElementById('wallet-log').textContent = '';
@@ -465,6 +542,9 @@ document.getElementById('btn-connect-pay')?.addEventListener('click', async () =
         status('Submitting to Cardano…');
         const txHash = await api.submitTx(signedTx);
         log(`Submitted. tx_hash: ${txHash}`);
+        // If recording fails below, option 3 can confirm with this hash.
+        const txField = document.getElementById('field-tx-hash');
+        if (txField) txField.value = txHash;
 
         // 5. Create order
         status('Recording your order…');
@@ -480,6 +560,7 @@ document.getElementById('btn-connect-pay')?.addEventListener('click', async () =
                 buyer_addr: buyerAddr,
                 tx_hash:    txHash,
                 amount_lovelace: PRICE_LOVELACE,
+                ...human,
             }),
         });
         const orderData = await orderResp.json();
@@ -489,6 +570,7 @@ document.getElementById('btn-connect-pay')?.addEventListener('click', async () =
         window.location.href = `/order-status.php?order=${orderData.order_id}`;
 
     } catch (e) {
+        resetCaptcha('hc-wallet');
         status('Error: ' + (e?.message ?? String(e)), false);
         log('ERROR: ' + (e?.message ?? String(e)));
     } finally {
@@ -512,6 +594,13 @@ document.getElementById('btn-confirm-order')?.addEventListener('click', async ()
         return;
     }
 
+    const human = humanFields('chk-manual', 'hc-manual');
+    const notReady = humanNotReady(human);
+    if (notReady) {
+        statusEl.innerHTML = `<span style="color:#fc8181">${notReady}</span>`;
+        return;
+    }
+
     btn.disabled = true;
     statusEl.innerHTML = '<span style="color:#a0aec0">Submitting…</span>';
 
@@ -524,6 +613,7 @@ document.getElementById('btn-confirm-order')?.addEventListener('click', async ()
                 buyer_addr:      buyerAddr,
                 tx_hash:         txHash,
                 amount_lovelace: PRICE_LOVELACE,
+                ...human,
             }),
         });
         const data = await resp.json();
@@ -531,15 +621,20 @@ document.getElementById('btn-confirm-order')?.addEventListener('click', async ()
             // Redirect to the Thank You page
             window.location.href = `/order-status.php?order=${data.order_id}`;
         } else {
+            resetCaptcha('hc-manual');
             statusEl.innerHTML = `<span style="color:#fc8181">Error: ${data.error || 'Unknown error'}</span>`;
         }
     } catch (e) {
+        resetCaptcha('hc-manual');
         statusEl.innerHTML = `<span style="color:#fc8181">Network error: ${e?.message}</span>`;
     } finally {
         btn.disabled = false;
     }
 });
 </script>
+<?php if ($hcaptchaOn): ?>
+<script src="https://js.hcaptcha.com/1/api.js?render=explicit&onload=rfHcaptchaLoad" async defer></script>
+<?php endif; ?>
 <?php endif; ?>
 </body>
 </html>

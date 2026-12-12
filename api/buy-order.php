@@ -19,6 +19,8 @@ require_once __DIR__ . '/../src/Sales.php';
 require_once __DIR__ . '/../src/Db.php';
 require_once __DIR__ . '/../src/Api/Cors.php';
 require_once __DIR__ . '/../src/Api/RateLimit.php';
+require_once __DIR__ . '/../src/Api/HumanCheck.php';
+require_once __DIR__ . '/../src/Cardano/Address.php';
 require_once __DIR__ . '/../src/Sidecar/Client.php';
 require_once __DIR__ . '/../src/Blockfrost/Client.php';
 
@@ -26,6 +28,8 @@ use RareFolio\Config;
 use RareFolio\Db;
 use RareFolio\Api\Cors;
 use RareFolio\Api\RateLimit;
+use RareFolio\Api\HumanCheck;
+use RareFolio\Cardano\Address;
 use RareFolio\Sidecar\Client as SidecarClient;
 use RareFolio\Blockfrost\Client as BlockfrostClient;
 use RareFolio\Sales;
@@ -74,8 +78,27 @@ if (!preg_match('/^[0-9a-f]{64}$/i', $txHash)) {
     exit;
 }
 
+// Bot checks: honeypot + slider fail closed; hCaptcha last (single-use token).
+$humanError = HumanCheck::failure($body);
+if ($humanError !== null) {
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'error' => $humanError]);
+    exit;
+}
+if (!HumanCheck::hcaptchaOk((string)($body['h-captcha-response'] ?? ''), (string)($_SERVER['REMOTE_ADDR'] ?? ''))) {
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'error' => 'Please complete the captcha and submit again.']);
+    exit;
+}
+
 $pdo = null;
 $orderId = 0;
+$orderCommitted = false;
+$nftId = 0;
+$chainTxHash = null;       // set once the sidecar returns a submitted tx hash
+$submitAttempted = false;  // set right before a sidecar call that can submit
+$mintPolicyId = null;
+$mintAssetNameHex = null;
 
 try {
     $pdo = Db::pdo();
@@ -248,24 +271,25 @@ try {
         exit;
     }
 
-    // Resolve and validate sale amount.
+    // Resolve and validate sale amount. The price always comes from the
+    // listing or collection, never from the client.
     $configuredPrice = (int)($listing['asking_price_lovelace'] ?? 0);
     if ($configuredPrice <= 0) {
         $configuredPrice = (int)($token['collection_price'] ?? 0);
     }
-    if ($amountLovelace > 0 && $configuredPrice > 0 && $amountLovelace !== $configuredPrice) {
-        if ($pdo->inTransaction()) $pdo->rollBack();
-        http_response_code(409);
-        echo json_encode(['ok' => false, 'error' => 'payment amount does not match configured collection price']);
-        exit;
-    }
-    $priceLovelace = $amountLovelace > 0 ? $amountLovelace : $configuredPrice;
-    if ($priceLovelace <= 0) {
+    if ($configuredPrice <= 0) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         http_response_code(422);
         echo json_encode(['ok' => false, 'error' => 'token does not have an active sale price']);
         exit;
     }
+    if ($amountLovelace > 0 && $amountLovelace !== $configuredPrice) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        http_response_code(409);
+        echo json_encode(['ok' => false, 'error' => 'payment amount does not match configured collection price']);
+        exit;
+    }
+    $priceLovelace = $configuredPrice;
 
     $splitAddr = trim((string)($token['split_wallet_addr'] ?? ''));
     if ($splitAddr === '') {
@@ -276,7 +300,7 @@ try {
     }
 
     try {
-        $paymentVerification = verifyPaymentToSplitWallet($txHash, $splitAddr, $priceLovelace);
+        $paymentVerification = verifyPaymentToSplitWallet($txHash, $splitAddr, $priceLovelace, $buyerAddr);
     } catch (RuntimeException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         $status = (int)$e->getCode();
@@ -336,9 +360,15 @@ try {
           WHERE id = ?"
     )->execute([(int)$token['nft_id']]);
 
-    $mintTxHash = null;
+    // Commit the 'pending' order and the reservation BEFORE any chain submit,
+    // so a later DB error can never roll back the record of a submitted tx.
+    $pdo->commit();
+    $orderCommitted = true;
+    $nftId = (int)$token['nft_id'];
+
     $mintPolicyId = null;
     $mintAssetNameHex = null;
+    $preparedAssetNameUtf8 = null;
 
     if ($primarySaleStatus === 'unminted') {
         $sidecar = new SidecarClient();
@@ -382,32 +412,14 @@ try {
                 throw new RuntimeException('sidecar returned invalid asset_name_hex');
             }
 
+            // From here the tx may reach the chain, even if the call errors or times out.
+            $submitAttempted = true;
             $submitted = $sidecar->submitMint($cborHex);
-            $mintTxHash = trim((string)($submitted['tx_hash'] ?? ''));
-            if ($mintTxHash === '' || !preg_match('/^[0-9a-f]{64}$/i', $mintTxHash)) {
+            $returnedHash = trim((string)($submitted['tx_hash'] ?? ''));
+            if ($returnedHash === '' || !preg_match('/^[0-9a-f]{64}$/i', $returnedHash)) {
                 throw new RuntimeException('sidecar returned invalid mint tx hash');
             }
-
-            $pdo->prepare(
-                "UPDATE qd_tokens
-                    SET policy_id = :policy_id,
-                        asset_name_hex = :asset_name_hex,
-                        asset_name_utf8 = :asset_name_utf8,
-                        mint_tx_hash = :mint_tx_hash,
-                        minted_at = COALESCE(minted_at, NOW()),
-                        current_owner_wallet = :buyer_addr,
-                        custody_status = 'external',
-                        primary_sale_status = 'sold',
-                        updated_at = NOW()
-                  WHERE id = :nft_id"
-            )->execute([
-                ':policy_id'       => $mintPolicyId,
-                ':asset_name_hex'  => $mintAssetNameHex,
-                ':asset_name_utf8' => $preparedAssetNameUtf8,
-                ':mint_tx_hash'    => $mintTxHash,
-                ':buyer_addr'      => $buyerAddr,
-                ':nft_id'          => (int)$token['nft_id'],
-            ]);
+            $chainTxHash = $returnedHash;
         } catch (Throwable $e) {
             throw new RuntimeException('sidecar mint orchestration failed: ' . $e->getMessage(), 0, $e);
         }
@@ -426,6 +438,8 @@ try {
 
         try {
             $sidecar  = new SidecarClient();
+            // Build + sign + submit happen in one sidecar call.
+            $submitAttempted = true;
             $delivery = $sidecar->transferPairedAsset([
                 'treasury_env_key'   => $custodyEnvKey,
                 'recipient_addr'     => $buyerAddr,
@@ -438,23 +452,47 @@ try {
             if ($deliveryTx === '' || !preg_match('/^[0-9a-f]{64}$/i', $deliveryTx)) {
                 throw new RuntimeException('sidecar returned invalid delivery tx hash');
             }
-
-            $pdo->prepare(
-                "UPDATE qd_tokens
-                    SET current_owner_wallet = :buyer_addr,
-                        custody_status = 'external',
-                        primary_sale_status = 'sold',
-                        updated_at = NOW()
-                  WHERE id = :nft_id"
-            )->execute([
-                ':buyer_addr' => $buyerAddr,
-                ':nft_id'     => (int)$token['nft_id'],
-            ]);
-
-            $mintTxHash = $deliveryTx; // record the delivery tx in order metadata
+            $chainTxHash = $deliveryTx; // record the delivery tx in order metadata
         } catch (Throwable $e) {
             throw new RuntimeException('custody delivery failed: ' . $e->getMessage(), 0, $e);
         }
+    }
+
+    // Record the submitted tx in its own short transaction.
+    $pdo->beginTransaction();
+    if ($primarySaleStatus === 'unminted') {
+        $pdo->prepare(
+            "UPDATE qd_tokens
+                SET policy_id = :policy_id,
+                    asset_name_hex = :asset_name_hex,
+                    asset_name_utf8 = :asset_name_utf8,
+                    mint_tx_hash = :mint_tx_hash,
+                    minted_at = COALESCE(minted_at, NOW()),
+                    current_owner_wallet = :buyer_addr,
+                    custody_status = 'external',
+                    primary_sale_status = 'sold',
+                    updated_at = NOW()
+              WHERE id = :nft_id"
+        )->execute([
+            ':policy_id'       => $mintPolicyId,
+            ':asset_name_hex'  => $mintAssetNameHex,
+            ':asset_name_utf8' => $preparedAssetNameUtf8,
+            ':mint_tx_hash'    => $chainTxHash,
+            ':buyer_addr'      => $buyerAddr,
+            ':nft_id'          => $nftId,
+        ]);
+    } else {
+        $pdo->prepare(
+            "UPDATE qd_tokens
+                SET current_owner_wallet = :buyer_addr,
+                    custody_status = 'external',
+                    primary_sale_status = 'sold',
+                    updated_at = NOW()
+              WHERE id = :nft_id"
+        )->execute([
+            ':buyer_addr' => $buyerAddr,
+            ':nft_id'     => $nftId,
+        ]);
     }
 
     $pdo->prepare(
@@ -465,13 +503,13 @@ try {
           WHERE id = ?"
     )->execute([$orderId]);
 
-    persistOrderMintMetadata($pdo, $orderId, $mintTxHash, $mintPolicyId, $mintAssetNameHex);
+    persistOrderMintMetadata($pdo, $orderId, $chainTxHash, $mintPolicyId, $mintAssetNameHex);
 
-    if ($pdo->inTransaction()) $pdo->commit();
+    $pdo->commit();
 
     error_log(
         "[buy-order] Order #{$orderId} submitted: token={$tokenId} buyer={$buyerAddr} " .
-        "payment_tx={$txHash} mint_tx=" . ($mintTxHash ?? 'n/a') . " amount={$priceLovelace}"
+        "payment_tx={$txHash} mint_tx=" . ($chainTxHash ?? 'n/a') . " amount={$priceLovelace}"
     );
 
     echo json_encode(['ok' => true, 'order_id' => $orderId]);
@@ -480,25 +518,55 @@ try {
     $failureReason = mb_substr($errorMessage !== '' ? $errorMessage : 'unknown orchestration error', 0, 1800);
 
     if ($pdo instanceof PDO && $pdo->inTransaction()) {
-        if ($orderId > 0) {
+        try { $pdo->rollBack(); } catch (Throwable) {}
+    }
+
+    if ($pdo instanceof PDO && $orderCommitted && $orderId > 0) {
+        if ($chainTxHash !== null) {
+            // A tx is on its way to the chain: never mark this order failed.
+            // Keep it live, record the hash, and leave the error for ops.
             try {
                 $pdo->prepare(
                     "UPDATE qd_orders
-                        SET status = 'failed',
+                        SET status = 'submitted',
                             failure_reason = :reason,
                             updated_at = NOW()
                       WHERE id = :id"
                 )->execute([
-                    ':reason' => $failureReason,
+                    ':reason' => mb_substr('tx submitted, recording failed: ' . $failureReason, 0, 1800),
                     ':id'     => $orderId,
                 ]);
-                $pdo->commit();
-            } catch (Throwable) {
-                if ($pdo->inTransaction()) $pdo->rollBack();
-            }
-        } else {
-            $pdo->rollBack();
+                persistOrderMintMetadata($pdo, $orderId, $chainTxHash, $mintPolicyId, $mintAssetNameHex);
+            } catch (Throwable) {}
+            error_log("[buy-order] Order #{$orderId} tx {$chainTxHash} submitted but recording failed: {$errorMessage}");
+            echo json_encode(['ok' => true, 'order_id' => $orderId]);
+            exit;
         }
+
+        try {
+            $pdo->prepare(
+                "UPDATE qd_orders
+                    SET status = 'failed',
+                        failure_reason = :reason,
+                        updated_at = NOW()
+                  WHERE id = :id"
+            )->execute([
+                ':reason' => $submitAttempted ? mb_substr('submit outcome unknown: ' . $failureReason, 0, 1800) : $failureReason,
+                ':id'     => $orderId,
+            ]);
+            // Nothing reached the sidecar's submit step: put the token back on sale.
+            // If a submit was attempted, leave it delisted for ops to check the chain.
+            if (!$submitAttempted) {
+                $pdo->prepare(
+                    "UPDATE qd_tokens
+                        SET listing_status = 'listed_fixed',
+                            updated_at = NOW()
+                      WHERE id = ?
+                        AND listing_status = 'none'
+                        AND primary_sale_status IN ('unminted','minted')"
+                )->execute([$nftId]);
+            }
+        } catch (Throwable) {}
     }
 
     error_log('[buy-order] ERROR: ' . $e->getMessage());
@@ -567,7 +635,7 @@ function resolveAssetNameUtf8(string $assetNameUtf8, string $assetNameHex, strin
 /**
  * @return array{block_height:int, received_lovelace:int}
  */
-function verifyPaymentToSplitWallet(string $txHash, string $splitAddr, int $expectedLovelace): array
+function verifyPaymentToSplitWallet(string $txHash, string $splitAddr, int $expectedLovelace, string $buyerAddr): array
 {
     try {
         $bf = new BlockfrostClient();
@@ -596,6 +664,11 @@ function verifyPaymentToSplitWallet(string $txHash, string $splitAddr, int $expe
     $receivedLovelace = lovelacePaidToAddressFromTxUtxos($utxos, $splitAddr);
     if ($receivedLovelace < $expectedLovelace) {
         throw new RuntimeException('payment amount to split wallet is below required collection price', 409);
+    }
+    // Bind the payment to its sender: anyone can read a tx hash off the chain,
+    // so the NFT only goes to the wallet that actually spent the inputs.
+    if (!Address::paidFrom($utxos, $buyerAddr)) {
+        throw new RuntimeException('payment was not sent from this wallet address, enter the address of the wallet you paid from', 409);
     }
 
     return [

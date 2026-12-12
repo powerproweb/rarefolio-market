@@ -99,7 +99,7 @@ $isDelivered = is_array($order) && in_array(($order['status'] ?? ''), ['submitte
 
 $mainSiteUrl = 'https://rarefolio.io';
 $pageTitle = $order
-    ? 'Thank You — Order #' . $orderId . ' | RareFolio'
+    ? 'Thank You | Order #' . $orderId . ' | RareFolio'
     : 'Order Confirmation | RareFolio';
 ?>
 <!DOCTYPE html>
@@ -232,7 +232,7 @@ $pageTitle = $order
         straight to your wallet. 🎉
       <?php else: ?>
         Your payment has been received. Your NFT will be minted and sent to
-        your wallet — typically within 24 hours.
+        your wallet, typically within 24 hours.
       <?php endif; ?>
     </p>
   </div>
@@ -343,7 +343,7 @@ $pageTitle = $order
     <h3 style="color:#68d391;">Your NFT has been delivered</h3>
     <ol>
       <li>Your NFT has been minted and sent to your wallet.</li>
-      <li>Check your Cardano wallet — it should appear under your assets or NFTs tab.</li>
+      <li>Check your Cardano wallet. It should appear under your assets or NFTs tab.</li>
       <li>Visit <strong>rarefolio.io/verify</strong> to see your provenance record.</li>
     </ol>
   </div>

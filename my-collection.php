@@ -298,7 +298,7 @@ async function connectAndLoad() {
         if (change && !all.includes(change)) all.push(change);
 
         if (all.length === 0) {
-            setStatus('Wallet returned no addresses — make sure it has been used on-chain.', 'error');
+            setStatus('Wallet returned no addresses. Make sure it has been used on-chain.', 'error');
             btn.disabled = false;
             return;
         }

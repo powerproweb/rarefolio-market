@@ -241,7 +241,7 @@ function loadToken() {
     <div class="rf-alert rf-alert-warn"><?= h($w) ?></div>
 <?php endforeach; ?>
 
-<form method="post" class="rf-form">
+<form method="post" class="rf-form"><?= csrf_field() ?>
 
     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
         <div>

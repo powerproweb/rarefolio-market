@@ -135,7 +135,7 @@ require __DIR__ . '/includes/header.php';
     <div class="rf-alert rf-alert-error"><?= h($e) ?></div>
 <?php endforeach; ?>
 
-<form method="post" class="rf-form">
+<form method="post" class="rf-form"><?= csrf_field() ?>
 
     <h2>Identity</h2>
     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">

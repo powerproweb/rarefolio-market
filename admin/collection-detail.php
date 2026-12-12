@@ -247,14 +247,14 @@ require __DIR__ . '/includes/header.php';
     <tr><th>Lock slot</th>  <td class="rf-mono"><?= $col['lock_slot'] ? h((string)$col['lock_slot']) : 'none (open minting)' ?></td></tr>
     <tr><th>Royalty</th>    <td class="rf-mono"><?= number_format((float)$col['royalty_total_pct'], 2) ?>% creator + <?= number_format((float)$col['platform_fee_pct'], 2) ?>% platform</td></tr>
 </table>
-<form method="post" style="margin-top:0.5rem">
+<form method="post" style="margin-top:0.5rem"><?= csrf_field() ?>
     <input type="hidden" name="action" value="update_policy">
     <button class="rf-btn rf-btn-ghost" type="submit">↺ Refresh policy ID from sidecar</button>
 </form>
 
 <!-- Recipients -->
 <h2>Royalty recipients <small class="rf-mono" style="font-size:0.75rem;">must sum to 100%</small></h2>
-<form method="post" class="rf-form">
+<form method="post" class="rf-form"><?= csrf_field() ?>
     <input type="hidden" name="action" value="save_recipients">
     <div id="recipients-wrap">
         <?php foreach ($recipients as $i => $r): ?>
@@ -277,7 +277,7 @@ require __DIR__ . '/includes/header.php';
 
 <!-- Primary sale price -->
 <h2>Primary sale price</h2>
-<form method="post" class="rf-form" style="max-width:500px">
+<form method="post" class="rf-form" style="max-width:500px"><?= csrf_field() ?>
     <input type="hidden" name="action" value="update_price">
     <label>Price per token (ADA) <small class="rf-mono">— blank = price on request, 0 = not for sale</small></label>
     <div style="display:grid;grid-template-columns:1fr auto;gap:0.75rem;align-items:end;">
@@ -304,7 +304,7 @@ require __DIR__ . '/includes/header.php';
     <tr><th>Already active</th>    <td class="rf-mono"><?= (int)$lazyMintStats['unminted_active'] ?></td></tr>
     <tr><th>Ready to activate</th> <td class="rf-mono"><?= (int)$lazyMintStats['unminted_inactive'] ?></td></tr>
 </table>
-<form method="post" class="rf-form" style="max-width:560px;margin-top:0.75rem">
+<form method="post" class="rf-form" style="max-width:560px;margin-top:0.75rem"><?= csrf_field() ?>
     <input type="hidden" name="action" value="activate_lazy_inventory">
     <button class="rf-btn" type="submit"
             <?= ((int)$lazyMintStats['unminted_inactive'] <= 0 || (int)($col['primary_sale_price_lovelace'] ?? 0) <= 0 || empty($col['split_wallet_addr'])) ? 'disabled' : '' ?>>
@@ -331,7 +331,7 @@ require __DIR__ . '/includes/header.php';
     <div class="rf-alert rf-alert-ok">
         All <?= (int)$col['edition_size'] ?> tokens are minted. You can now seal the supply by setting a lock slot.
     </div>
-    <form method="post" class="rf-form" style="max-width:600px">
+    <form method="post" class="rf-form" style="max-width:600px"><?= csrf_field() ?>
         <input type="hidden" name="action" value="lock_policy">
         <label>Lock slot <small class="rf-mono">(choose a slot ~2–4 weeks in the future)</small></label>
         <div style="display:grid;grid-template-columns:1fr auto;gap:0.75rem;align-items:end;">
@@ -367,11 +367,11 @@ require __DIR__ . '/includes/header.php';
 </table>
 
 <div class="rf-toolbar" style="margin-top:0.5rem">
-    <form method="post" style="display:inline">
+    <form method="post" style="display:inline"><?= csrf_field() ?>
         <input type="hidden" name="action" value="update_split_addr">
         <button class="rf-btn rf-btn-ghost" type="submit">↺ Refresh split wallet address</button>
     </form>
-    <form method="post" style="display:inline" onsubmit="return confirm('Run manual sweep now?')">
+    <form method="post" style="display:inline" onsubmit="return confirm('Run manual sweep now?')"><?= csrf_field() ?>
         <input type="hidden" name="action" value="manual_sweep">
         <button class="rf-btn" type="submit">▶ Manual sweep now</button>
     </form>

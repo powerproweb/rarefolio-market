@@ -21,7 +21,21 @@ use RareFolio\Sidecar\Client as SidecarClient;
 
 $allowedPrefixes = ['/mint/', '/sweep/', '/payment/', '/health'];
 
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+    http_response_code(405);
+    header('Allow: GET');
+    echo json_encode(['error' => 'only GET is proxied']);
+    exit;
+}
+
 $path = (string) ($_GET['path'] ?? '');
+// Block dot-segment escapes (/mint/../companion/...) before the prefix check;
+// curl would normalize them after the check passed.
+if (str_contains($path, '..') || stripos($path, '%2e') !== false || str_contains($path, '\\')) {
+    http_response_code(403);
+    echo json_encode(['error' => 'path not allowed']);
+    exit;
+}
 if ($path === '') {
     http_response_code(400);
     echo json_encode(['error' => 'missing path param']);
@@ -40,21 +54,14 @@ if (!$allowed) {
 
 $baseUrl = rtrim((string) Config::get('SIDECAR_BASE_URL', 'http://localhost:4000'), '/');
 $url     = $baseUrl . $path;
-$method  = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$rawBody = in_array($method, ['POST', 'PUT', 'PATCH']) ? file_get_contents('php://input') : null;
 
 $ch = curl_init($url);
-$curlOpts = [
+curl_setopt_array($ch, [
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_TIMEOUT        => 20,
-    CURLOPT_CUSTOMREQUEST  => $method,
-    CURLOPT_HTTPHEADER     => ['Accept: application/json'],
-];
-if ($rawBody !== null) {
-    $curlOpts[CURLOPT_POSTFIELDS] = $rawBody;
-    $curlOpts[CURLOPT_HTTPHEADER][] = 'Content-Type: application/json';
-}
-curl_setopt_array($ch, $curlOpts);
+    CURLOPT_HTTPGET        => true,
+    CURLOPT_HTTPHEADER     => array_merge(['Accept: application/json'], SidecarClient::authHeaders()),
+]);
 $resp = curl_exec($ch);
 $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
 $err  = curl_error($ch);

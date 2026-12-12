@@ -79,7 +79,7 @@ require __DIR__ . '/includes/header.php';
 
 <h2>Actions</h2>
 <div class="rf-toolbar">
-    <form method="post" action="/admin/mint-action.php" style="display:inline">
+    <form method="post" action="/admin/mint-action.php" style="display:inline"><?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
         <input type="hidden" name="action" value="prepare">
         <button class="rf-btn" type="submit" <?= $row['status'] !== 'ready' ? 'disabled' : '' ?>>
@@ -92,7 +92,7 @@ require __DIR__ . '/includes/header.php';
     <button class="rf-btn" id="btn-submit" disabled>
         2) Submit to chain
     </button>
-    <form method="post" action="/admin/mint-action.php" style="display:inline">
+    <form method="post" action="/admin/mint-action.php" style="display:inline"><?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
         <input type="hidden" name="action" value="confirm">
         <button class="rf-btn rf-btn-ghost" type="submit" <?= empty($row['tx_hash']) ? 'disabled' : '' ?>>
@@ -101,14 +101,14 @@ require __DIR__ . '/includes/header.php';
     </form>
     <div class="rf-spacer"></div>
     <form method="post" action="/admin/mint-action.php" style="display:inline"
-          onsubmit="return confirm('Mark as failed?')">
+          onsubmit="return confirm('Mark as failed?')"><?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
         <input type="hidden" name="action" value="fail">
         <button class="rf-btn rf-btn-ghost" type="submit">Mark failed</button>
     </form>
     <?php if ($row['status'] === 'draft' || $row['status'] === 'failed'): ?>
         <form method="post" action="/admin/mint-action.php" style="display:inline"
-              onsubmit="return confirm('Delete this queued mint? This cannot be undone.')">
+              onsubmit="return confirm('Delete this queued mint? This cannot be undone.')"><?= csrf_field() ?>
             <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
             <input type="hidden" name="action" value="delete">
             <button class="rf-btn rf-btn-ghost" type="submit" style="color:var(--rf-error)">Delete</button>
@@ -144,6 +144,7 @@ require __DIR__ . '/includes/header.php';
     const outSc     = document.getElementById('sidecar-output');
     const outSubmit = document.getElementById('submit-output');
     const rowId     = <?= (int)$row['id'] ?>;
+    const CSRF_TOKEN = <?= json_encode(\RareFolio\Auth::csrfToken()) ?>;
 
     let pendingCbor = null;
 
@@ -156,7 +157,7 @@ require __DIR__ . '/includes/header.php';
         try {
             const resp = await fetch('/admin/mint-action.php', {
                 method:  'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
                 body:    JSON.stringify({ id: rowId, action: 'prepare_json' }),
             });
             const data = await resp.json();
@@ -194,7 +195,7 @@ require __DIR__ . '/includes/header.php';
         try {
             const resp = await fetch('/admin/mint-action.php', {
                 method:  'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
                 body:    JSON.stringify({ id: rowId, action: 'submit_json', cbor_hex: pendingCbor }),
             });
             const data = await resp.json();

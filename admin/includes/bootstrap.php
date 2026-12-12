@@ -24,9 +24,27 @@ Config::load(__DIR__ . '/../../.env');
 // Session-based gate. If not logged in, redirect to /admin/login.php.
 Auth::requireLogin();
 
+// CSRF: every state-changing admin request is a POST carrying the session
+// token, either as a form field (csrf) or an X-CSRF-Token header (fetch/JSON).
+if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $submittedCsrf = (string) ($_POST['csrf'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    if (!Auth::checkCsrf($submittedCsrf)) {
+        http_response_code(403);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo 'Invalid or missing CSRF token. Reload the page and try again.';
+        exit;
+    }
+}
+
 $pdo = Db::pdo();
 
 function h(?string $s): string
 {
     return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/** Hidden CSRF input for every admin POST form. */
+function csrf_field(): string
+{
+    return '<input type="hidden" name="csrf" value="' . h(Auth::csrfToken()) . '">';
 }

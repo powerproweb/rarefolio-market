@@ -57,7 +57,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $tableExists) {
                     ->execute([$order['rarefolio_token_id']]);
                 // Append to activity log (best-effort)
                 try {
-                    $nftId = $pdo->query("SELECT id FROM qd_tokens WHERE rarefolio_token_id='" . $pdo->quote($order['rarefolio_token_id']) . "' LIMIT 1")->fetchColumn();
+                    $nftStmt = $pdo->prepare('SELECT id FROM qd_tokens WHERE rarefolio_token_id = ? LIMIT 1');
+                    $nftStmt->execute([$order['rarefolio_token_id']]);
+                    $nftId = $nftStmt->fetchColumn();
                     if ($nftId) {
                         $pdo->prepare("INSERT INTO qd_nft_activity (nft_id,rarefolio_token_id,event_type,to_addr,tx_hash,sale_amount_lovelace,note,event_at) VALUES (?,?,'sale',?,?,?,?,NOW())")
                             ->execute([$nftId, $order['rarefolio_token_id'], $order['buyer_addr'], $order['order_tx_hash'], $order['sale_amount_lovelace'], 'Primary sale via RareFolio buy page']);
@@ -145,17 +147,17 @@ require __DIR__ . '/includes/header.php';
                 <td class="rf-mono" style="font-size:.8rem"><?= h($o['created_at']) ?></td>
                 <td>
                     <?php if (in_array($o['status'], ['pending','submitted'], true)): ?>
-                        <form method="post" style="display:inline">
+                        <form method="post" style="display:inline"><?= csrf_field() ?>
                             <input type="hidden" name="order_id" value="<?= (int)$o['id'] ?>">
                             <input type="hidden" name="action" value="verify">
                             <button class="rf-btn rf-btn-ghost" type="submit" style="font-size:.8rem">✓ Verify</button>
                         </form>
-                        <form method="post" style="display:inline" onsubmit="return confirm('Mark as settled? This marks the token as SOLD.')">
+                        <form method="post" style="display:inline" onsubmit="return confirm('Mark as settled? This marks the token as SOLD.')"><?= csrf_field() ?>
                             <input type="hidden" name="order_id" value="<?= (int)$o['id'] ?>">
                             <input type="hidden" name="action" value="settle">
                             <button class="rf-btn" type="submit" style="font-size:.8rem">Settle</button>
                         </form>
-                        <form method="post" style="display:inline" onsubmit="return confirm('Reject this order?')">
+                        <form method="post" style="display:inline" onsubmit="return confirm('Reject this order?')"><?= csrf_field() ?>
                             <input type="hidden" name="order_id" value="<?= (int)$o['id'] ?>">
                             <input type="hidden" name="action" value="reject">
                             <input type="hidden" name="reason" value="Payment not verified.">

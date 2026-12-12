@@ -335,7 +335,7 @@ require __DIR__ . '/includes/header.php';
     </table>
 </div>
 
-<form method="post" enctype="multipart/form-data" class="rf-form" style="max-width:500px">
+<form method="post" enctype="multipart/form-data" class="rf-form" style="max-width:500px"><?= csrf_field() ?>
     <label>Upload CSV file</label>
     <input type="file" name="csv_file" accept=".csv,text/csv" required>
     <div class="rf-toolbar" style="margin-top:1rem">
@@ -421,7 +421,7 @@ $validRows = array_filter($preview, fn($r) => $r['status'] !== 'error');
 </table>
 
 <?php if (!empty($validRows)): ?>
-<form method="post" style="margin-top:1.5rem">
+<form method="post" style="margin-top:1.5rem"><?= csrf_field() ?>
     <input type="hidden" name="confirmed_rows" value="<?= h(json_encode(array_values($validRows), JSON_UNESCAPED_UNICODE)) ?>">
     <div class="rf-toolbar">
         <button type="submit" class="rf-btn">

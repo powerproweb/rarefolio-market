@@ -35,8 +35,12 @@ if ($isJson) {
     $body = $_POST;
 }
 
-$id     = (int) ($body['id']     ?? $_GET['id']     ?? 0);
-$action = (string) ($body['action'] ?? $_GET['action'] ?? '');
+// POST only (CSRF is checked in bootstrap); never take id/action from the query string.
+if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+    respond(['error' => 'POST only'], 405, $isJson, 0);
+}
+$id     = (int) ($body['id']     ?? 0);
+$action = (string) ($body['action'] ?? '');
 
 if ($id <= 0 || $action === '') {
     respond(['error' => 'missing id/action'], 400, $isJson, $id);

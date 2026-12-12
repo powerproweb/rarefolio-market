@@ -185,6 +185,13 @@ jobs:
               --exclude-glob 'sidecar/node_modules/' \
               --exclude-glob 'sidecar/dist/' \
               --exclude-glob '*.log' \
+              --exclude-glob '*.md' \
+              --exclude-glob '*.txt' \
+              --exclude-glob '*.csv' \
+              --exclude-glob '01_build_files_*/' \
+              --exclude-glob .github/ \
+              --exclude-glob z.backups/ \
+              --exclude-glob .env.example \
               ./ ${{ steps.deploy_target.outputs.remote_dir }}/
             bye
           "
@@ -322,7 +329,10 @@ jobs:
           echo "sidecar restart method: $restart_method"
 
           curl -fsS http://127.0.0.1:4000/health >/tmp/rf-sidecar-health.json
+          # Non-/health routes need the shared secret; read it from sidecar/.env without echoing it.
+          SC_SECRET=$(sed -n 's/^SIDECAR_SHARED_SECRET=//p' .env 2>/dev/null | tr -d '\r' | head -n 1)
           PROBE_CODE=$(curl -sS -o /tmp/rf-companion-route.json -w '%{http_code}' \
+            -H "X-Sidecar-Secret: ${SC_SECRET}" \
             http://127.0.0.1:4000/companion/treasury/INVALID-ENV-KEY/balance || true)
           if [ "$PROBE_CODE" != "400" ]; then
             echo "companion route probe expected HTTP 400, got $PROBE_CODE"

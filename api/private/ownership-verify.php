@@ -36,6 +36,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../src/Config.php';
 require_once __DIR__ . '/../../src/Db.php';
 require_once __DIR__ . '/../../src/Api/Validator.php';
+require_once __DIR__ . '/../../src/Sidecar/Client.php';
 
 use RareFolio\Config;
 use RareFolio\Db;
@@ -225,7 +226,7 @@ function verify_signature_with_fallbacks(string $sidecarBase, string $signedAddr
     $lastError = 'unknown';
     foreach ($attempts as $a) {
         try {
-            $resp = post_json($sidecarBase . $a['path'], $a['payload']);
+            $resp = post_json($sidecarBase . $a['path'], $a['payload'], \RareFolio\Sidecar\Client::authHeaders());
         } catch (Throwable $e) {
             $lastError = $e->getMessage();
             continue;
@@ -267,7 +268,7 @@ function resolve_reward_address_with_fallbacks(string $sidecarBase, string $addr
 
     foreach ($attempts as $a) {
         try {
-            $resp = post_json($sidecarBase . $a['path'], $a['payload']);
+            $resp = post_json($sidecarBase . $a['path'], $a['payload'], \RareFolio\Sidecar\Client::authHeaders());
         } catch (Throwable) {
             continue;
         }
@@ -432,7 +433,7 @@ try {
     // 3) If DB owner is missing, attempt live chain owner lookup
     if ($ownerAddr === '') {
         $unit = (string) $row['policy_id'] . (string) $row['asset_name_hex'];
-        $syncResp = get_json($sidecarBase . '/sync/token/' . rawurlencode($unit));
+        $syncResp = get_json($sidecarBase . '/sync/token/' . rawurlencode($unit), \RareFolio\Sidecar\Client::authHeaders());
         $syncBody = $syncResp['body'];
         if ($syncResp['status'] === 200 && is_array($syncBody) && is_string($syncBody['current_owner'] ?? null)) {
             $ownerAddr = trim((string) $syncBody['current_owner']);

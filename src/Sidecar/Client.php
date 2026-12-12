@@ -19,6 +19,18 @@ final class Client
         $this->baseUrl = rtrim($baseUrl ?? Config::get('SIDECAR_BASE_URL', 'http://localhost:4000'), '/');
     }
 
+    /**
+     * Shared-secret header every non-/health sidecar route requires.
+     * Value comes from SIDECAR_SHARED_SECRET in the gitignored .env.
+     *
+     * @return list<string>
+     */
+    public static function authHeaders(): array
+    {
+        $secret = trim((string) Config::get('SIDECAR_SHARED_SECRET', ''));
+        return $secret === '' ? [] : ['X-Sidecar-Secret: ' . $secret];
+    }
+
     /** Quick liveness check. */
     public function health(): bool
     {
@@ -203,7 +215,7 @@ final class Client
     private function request(string $method, string $path, ?array $body = null): array
     {
         $ch = curl_init($this->baseUrl . $path);
-        $headers = ['Accept: application/json'];
+        $headers = array_merge(['Accept: application/json'], self::authHeaders());
         $opts = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 20,

@@ -12,6 +12,10 @@
  */
 import 'dotenv/config';
 const BASE          = process.env.SIDECAR_BASE_URL || 'http://localhost:4000';
+// Every non-/health route requires the shared secret header.
+const SIDECAR_SECRET = (process.env.SIDECAR_SHARED_SECRET || '').trim();
+const fetch = (url, opts = {}) =>
+    globalThis.fetch(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Sidecar-Secret': SIDECAR_SECRET } });
 const POLICY_READY  = Boolean(process.env.POLICY_MNEMONIC?.trim());
 const BLOCKFROST_READY = Boolean(process.env.BLOCKFROST_API_KEY?.trim());
 const COMPANION_TEST_ENV_KEY = (process.env.COMPANION_TEST_ENV_KEY || '').trim().toUpperCase();

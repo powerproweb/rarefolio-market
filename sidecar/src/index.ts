@@ -19,6 +19,7 @@
  *   GET  /handle/:handle          ADA Handle -> address resolution
  */
 import 'dotenv/config';
+import { timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import { mountMintRoutes }    from './routes/mint.js';
 import { mountAssetRoutes }   from './routes/asset.js';
@@ -33,7 +34,6 @@ import { mountAuthRoutes }    from './routes/auth.js';
 const VERSION = '0.2.0';
 
 const app = express();
-app.use(express.json({ limit: '512kb' }));
 
 app.get('/health', (_req, res) => {
     const policyConfigured = Boolean(process.env.POLICY_MNEMONIC?.trim());
@@ -46,13 +46,33 @@ app.get('/health', (_req, res) => {
     });
 });
 
+// Webhook route parses its own raw body for the HMAC check, so it must be
+// mounted before express.json() consumes the stream. It authenticates with
+// the Blockfrost signature, not the shared secret.
+mountWebhookRoutes(app);
+
+// Every other route signs or reads custody/treasury state: require the shared
+// secret the PHP side sends. Unset secret = refuse everything (fail closed).
+app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const secret = process.env.SIDECAR_SHARED_SECRET?.trim() ?? '';
+    if (secret === '') {
+        return res.status(503).json({ error: 'sidecar shared secret not configured' });
+    }
+    const got  = Buffer.from(String(req.headers['x-sidecar-secret'] ?? ''), 'utf8');
+    const want = Buffer.from(secret, 'utf8');
+    if (got.length !== want.length || !timingSafeEqual(got, want)) {
+        return res.status(401).json({ error: 'unauthorized' });
+    }
+    next();
+});
+app.use(express.json({ limit: '512kb' }));
+
 mountAssetRoutes(app);
 mountMintRoutes(app);
 mountSyncRoutes(app);
 mountSweepRoutes(app);
 mountCompanionRoutes(app);
 mountPaymentRoutes(app);
-mountWebhookRoutes(app);
 mountAuthRoutes(app);
 mountHandleRoutes(app);
 
@@ -67,8 +87,9 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 });
 
 const port = Number(process.env.PORT ?? 4000);
-app.listen(port, () => {
-    console.log(`[sidecar] listening on http://localhost:${port}`);
+// Loopback only: PHP on the same host is the only intended caller.
+app.listen(port, '127.0.0.1', () => {
+    console.log(`[sidecar] listening on http://127.0.0.1:${port}`);
     console.log(`[sidecar] network=${process.env.BLOCKFROST_NETWORK ?? 'preprod'}`);
     if (!process.env.BLOCKFROST_API_KEY) {
         console.warn('[sidecar] WARNING: BLOCKFROST_API_KEY is not set — calls will fail.');

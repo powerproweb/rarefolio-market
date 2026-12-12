@@ -27,6 +27,14 @@ Auth::requireLogin();
 // CSRF: every state-changing admin request is a POST carrying the session
 // token, either as a form field (csrf) or an X-CSRF-Token header (fetch/JSON).
 if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    // A body over post_max_size arrives with $_POST empty: say so, not "bad CSRF".
+    $postMax = ini_parse_quantity((string) ini_get('post_max_size'));
+    if ($postMax > 0 && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > $postMax) {
+        http_response_code(413);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo 'Upload too large (limit ' . ini_get('post_max_size') . '). Use a smaller file.';
+        exit;
+    }
     $submittedCsrf = (string) ($_POST['csrf'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
     if (!Auth::checkCsrf($submittedCsrf)) {
         http_response_code(403);

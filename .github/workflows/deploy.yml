@@ -330,7 +330,15 @@ jobs:
 
           curl -fsS http://127.0.0.1:4000/health >/tmp/rf-sidecar-health.json
           # Non-/health routes need the shared secret; read it from sidecar/.env without echoing it.
-          SC_SECRET=$(sed -n 's/^SIDECAR_SHARED_SECRET=//p' .env 2>/dev/null | tr -d '\r' | head -n 1)
+          if [ ! -f .env ]; then
+            echo 'sidecar/.env is missing on the server, cannot read SIDECAR_SHARED_SECRET for the route probe'
+            exit 1
+          fi
+          SC_SECRET=$(sed -n 's/^SIDECAR_SHARED_SECRET=//p' .env | tr -d '\r' | head -n 1 || true)
+          if [ -z "$SC_SECRET" ]; then
+            echo 'SIDECAR_SHARED_SECRET is not set in sidecar/.env on the server'
+            exit 1
+          fi
           PROBE_CODE=$(curl -sS -o /tmp/rf-companion-route.json -w '%{http_code}' \
             -H "X-Sidecar-Secret: ${SC_SECRET}" \
             http://127.0.0.1:4000/companion/treasury/INVALID-ENV-KEY/balance || true)

@@ -12,7 +12,10 @@
 
 # Internal notes, data and dotfiles are never served (.env, .github, CLAUDE.md, CSV).
 <FilesMatch "^(\.|(?!robots\.txt$).*\.(md|txt|csv|log|example)$)">
-  Require all denied
+  # .well-known/ (security.txt, acme) stays public.
+  <If "%{REQUEST_URI} !~ m#^/\.well-known/#">
+    Require all denied
+  </If>
 </FilesMatch>
 <IfModule mod_rewrite.c>
   RewriteRule (^|/)(\.(?!well-known/)|01_build_files_|z\.backups(/|$)) - [F,L,NC]

@@ -5,7 +5,8 @@
 - Repo is PUBLIC. Server facts and handoffs for this project live in the private sibling `01_rarefolio.io`.
 - Deploy: every push to `main` runs `.github/workflows/deploy.yml`. Pushing IS deploying. Last run success 2026-11-03.
 - Live vs repo 2026-11-23: 0 tracked files differ. 5 tracked files not live (four `scripts/` runbooks/audits plus `scripts/.htaccess`). Live-only: `sidecar/node_modules`, `sidecar/dist`, `sidecar/.env`, logs, `dist/`, `_tmp_cutover_probe.php` (server-side runtime, never in git).
-- Last code change 2026-07 (wallet connect, order-status delivered state). No work since the M: folder move.
+- 2026-12-16: Koios replaced Blockfrost (`src/Koios/Client.php`, `sidecar/src/lib/koios.ts`). No key needed; `KOIOS_API_TOKEN` is optional. Buying is still off in `src/Sales.php`. No real send through Koios yet.
+- The deploy never removes files. A `.ts` file deleted from `sidecar/src` must also be moved off the server, or the live build fails.
 
 ## Server
 

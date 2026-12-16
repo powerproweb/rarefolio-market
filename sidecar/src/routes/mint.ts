@@ -1,21 +1,11 @@
 import type { Express, Request, Response, NextFunction } from 'express';
-import { Transaction, ForgeScript, BlockfrostProvider, type Mint } from '@meshsdk/core';
-import { bf } from '../lib/blockfrost.js';
+import { Transaction, ForgeScript, type Mint } from '@meshsdk/core';
+import { chainProvider } from '../lib/koios.js';
 import {
     getPolicyWalletForKey,
     getPolicyIdForKey,
 } from '../lib/policy.js';
 import { z } from 'zod';
-
-// Lazily-built Mesh BlockfrostProvider for fetching UTxOs during tx build.
-let _meshProvider: BlockfrostProvider | null = null;
-function meshProvider(): BlockfrostProvider {
-    if (_meshProvider) return _meshProvider;
-    const projectId = process.env.BLOCKFROST_API_KEY;
-    if (!projectId) throw new Error('BLOCKFROST_API_KEY is not set');
-    _meshProvider = new BlockfrostProvider(projectId);
-    return _meshProvider;
-}
 
 // ---------------------------------------------------------------------------
 // Request schemas
@@ -42,7 +32,7 @@ const MintRequest = z.object({
     lock_slot:          z.number().int().positive().nullable().optional(), // from qd_collections.lock_slot
 });
 
-/** POST /mint/submit — submits a signed tx CBOR via Blockfrost. */
+/** POST /mint/submit — submits a signed tx CBOR via Koios. */
 const SubmitRequest = z.object({
     cbor_hex: z.string().min(10),
 });
@@ -54,7 +44,7 @@ const SubmitRequest = z.object({
 /**
  * CIP-30's getUsedAddresses() returns addresses as hex-encoded CBOR.
  * Mesh expects bech32.  If the value doesn't start with 'addr', try to
- * decode it as a Blockfrost-style hex address.
+ * decode it as a hex address.
  *
  * For now we accept it as-is; Mesh internally handles hex CBOR addresses
  * when fed through resolveDataHash or similar utilities.  If the address
@@ -186,9 +176,9 @@ export function mountMintRoutes(app: Express): void {
 
             // Build a minimal IInitiator wrapper. AppWallet in Mesh 1.8.x
             // does NOT itself implement getUtxos/getChangeAddress; Transaction
-            // expects those via the initiator. We bridge to BlockfrostProvider
+            // expects those via the initiator. We bridge to Koios
             // for UTxO lookup and reuse the wallet's payment address as change.
-            const provider = meshProvider();
+            const provider = chainProvider();
             const initiator = {
                 getUtxos:          async () => await provider.fetchAddressUTxOs(paymentAddr),
                 getChangeAddress:  async () => paymentAddr,
@@ -229,7 +219,7 @@ export function mountMintRoutes(app: Express): void {
     /**
      * POST /mint/submit
      *
-     * Submits a signed tx CBOR to the Cardano network via Blockfrost.
+     * Submits a signed tx CBOR to the Cardano network via Koios.
      * Returns the tx_hash on success.
      *
      * Body:
@@ -245,7 +235,7 @@ export function mountMintRoutes(app: Express): void {
         }
 
         try {
-            const txHash = await bf().txSubmit(parsed.data.cbor_hex);
+            const txHash = await chainProvider().submitTx(parsed.data.cbor_hex);
             console.log(`[mint/submit] submitted tx_hash=${txHash}`);
             res.json({ tx_hash: txHash });
         } catch (err) {

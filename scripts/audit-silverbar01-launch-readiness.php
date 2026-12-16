@@ -3,7 +3,7 @@
  * READ-ONLY launch-readiness audit for Silver Bar I.
  *
  * For every token the DB believes is minted/sold, compare DB state against the
- * actual blockchain via Blockfrost, and flag every drift. NOTHING is written or sent.
+ * actual blockchain via Koios, and flag every drift. NOTHING is written or sent.
  *
  * Catches exactly the class of bug that bit us before: "market says not minted but the
  * NFT is really in a wallet", owner mismatches, and missing/duplicate companions.
@@ -25,11 +25,11 @@ if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only'); }
 
 require_once __DIR__ . '/../src/Config.php';
 require_once __DIR__ . '/../src/Db.php';
-require_once __DIR__ . '/../src/Blockfrost/Client.php';
+require_once __DIR__ . '/../src/Koios/Client.php';
 
 use RareFolio\Config;
 use RareFolio\Db;
-use RareFolio\Blockfrost\Client as BlockfrostClient;
+use RareFolio\Koios\Client as KoiosClient;
 
 Config::load(__DIR__ . '/../.env');
 
@@ -40,39 +40,7 @@ foreach ($argv as $a) {
 }
 const DB_MINTED_STATUSES = ['minted', 'sold', 'sold_pre_marketplace'];
 
-// ---- Blockfrost direct address lookup (companion balance at an address) -
 $network = (string) Config::get('BLOCKFROST_NETWORK', 'preprod');
-$apiKey  = (string) Config::required('BLOCKFROST_API_KEY');
-$bfBase  = match ($network) {
-    'mainnet' => 'https://cardano-mainnet.blockfrost.io/api/v0',
-    'preprod' => 'https://cardano-preprod.blockfrost.io/api/v0',
-    'preview' => 'https://cardano-preview.blockfrost.io/api/v0',
-    default   => throw new RuntimeException("Unknown network: $network"),
-};
-$addrCache = [];
-/** @return array<string,int> unit => quantity for an address (empty if none/404) */
-function bf_address_amounts(string $addr, string $bfBase, string $apiKey, array &$cache): array
-{
-    if (isset($cache[$addr])) return $cache[$addr];
-    $ch = curl_init("$bfBase/addresses/" . rawurlencode($addr));
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 15,
-        CURLOPT_HTTPHEADER => ['project_id: ' . $apiKey, 'Accept: application/json'],
-    ]);
-    $body = curl_exec($ch);
-    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    $out = [];
-    if ($code === 200) {
-        $j = json_decode((string) $body, true);
-        foreach (($j['amount'] ?? []) as $a) {
-            if (isset($a['unit'])) $out[(string) $a['unit']] = (int) ($a['quantity'] ?? 0);
-        }
-    }
-    $cache[$addr] = $out;
-    return $out;
-}
 
 /** Resolve the companion unit from cip25 (mirror of resolve_companion_unit). */
 function audit_resolve_companion_unit(array $cip25): ?string
@@ -95,7 +63,7 @@ function audit_resolve_companion_unit(array $cip25): ?string
 
 // ---- run ---------------------------------------------------------------
 $pdo = Db::pdo();
-$bf  = new BlockfrostClient();
+$chain  = new KoiosClient();
 
 $in = implode(',', array_fill(0, count(DB_MINTED_STATUSES), '?'));
 $sql = "SELECT rarefolio_token_id, collection_slug, policy_id, asset_name_hex,
@@ -126,16 +94,16 @@ foreach ($rows as $r) {
     }
     $unit = $policyId . $assetHex;
 
-    usleep(130000); // be gentle with Blockfrost rate limits
+    usleep(130000); // be gentle with Koios rate limits
     $asset = null; $chainOwner = null;
     try {
-        $asset = $bf->asset($unit);
+        $asset = $chain->asset($unit);
         if ($asset === null) {
             $drift++; echo "DRIFT  $tokenId  DB says '{$r['primary_sale_status']}' but asset NOT on chain (unit=$unit)\n"; continue;
         }
-        $chainOwner = $bf->currentOwner($unit);
+        $chainOwner = $chain->currentOwner($unit);
     } catch (Throwable $e) {
-        $warn++; echo "WARN   $tokenId  blockfrost_error: " . $e->getMessage() . "\n"; continue;
+        $warn++; echo "WARN   $tokenId  chain_error: " . $e->getMessage() . "\n"; continue;
     }
 
     if ($chainOwner === null) {
@@ -149,7 +117,7 @@ foreach ($rows as $r) {
 
     $companionUnit = audit_resolve_companion_unit($cip25);
     if ($companionUnit !== null) {
-        $amounts = bf_address_amounts($chainOwner, $bfBase, $apiKey, $addrCache);
+        $amounts = $chain->addressAmounts($chainOwner);
         $cq = (int) ($amounts[$companionUnit] ?? 0);
         if ($cq === 0)      $issues[] = "companion_missing_at_holder_address";
         elseif ($cq > 1)    $issues[] = "companion_qty_at_holder=$cq (expected 1; may be a custody wallet)";

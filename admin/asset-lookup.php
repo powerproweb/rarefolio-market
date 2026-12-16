@@ -12,7 +12,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/bootstrap.php';
 
 use RareFolio\Sidecar\Client as SidecarClient;
-use RareFolio\Blockfrost\Client as BlockfrostClient;
+use RareFolio\Koios\Client as KoiosClient;
 
 $q       = trim((string) ($_GET['q'] ?? ''));
 $mode    = (string) ($_GET['mode'] ?? 'asset'); // asset | policy | sync
@@ -26,8 +26,8 @@ if ($q !== '') {
             if (!preg_match('/^[0-9a-f]{56}$/i', $q)) {
                 throw new RuntimeException('policy_id must be exactly 56 hex chars.');
             }
-            $bf = new BlockfrostClient();
-            $result = ['policy_id' => $q, 'assets' => $bf->assetsByPolicy($q, 1, 100)];
+            $chain = new KoiosClient();
+            $result = ['policy_id' => $q, 'assets' => $chain->assetsByPolicy($q, 1, 100)];
 
         } elseif ($mode === 'sync') {
             if (!preg_match('/^[0-9a-f]{56,}$/i', $q)) {
@@ -98,9 +98,9 @@ if ($q !== '') {
                     $error = 'Asset not found on ' . (\RareFolio\Config::get('BLOCKFROST_NETWORK', 'preprod'));
                 }
             } else {
-                $bf    = new BlockfrostClient();
-                $asset = $bf->asset($q);
-                $owner = $bf->currentOwner($q);
+                $chain    = new KoiosClient();
+                $asset = $chain->asset($q);
+                $owner = $chain->currentOwner($q);
                 $result = $asset ? ($asset + ['current_owner' => $owner]) : null;
                 if ($result === null) $error = 'Asset not found.';
             }
@@ -115,7 +115,7 @@ require __DIR__ . '/includes/header.php';
 ?>
 
 <h1>Asset lookup &amp; ownership sync</h1>
-<p class="rf-mono">Fetches from Blockfrost via the sidecar. <strong>Sync mode</strong> also updates <code>qd_tokens.current_owner_wallet</code>.</p>
+<p class="rf-mono">Fetches from Koios via the sidecar. <strong>Sync mode</strong> also updates <code>qd_tokens.current_owner_wallet</code>.</p>
 
 <form method="get" class="rf-form" style="max-width:900px">
     <div style="display:grid; grid-template-columns: 180px 1fr auto; gap:0.75rem;">

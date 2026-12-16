@@ -17,7 +17,6 @@ const SIDECAR_SECRET = (process.env.SIDECAR_SHARED_SECRET || '').trim();
 const fetch = (url, opts = {}) =>
     globalThis.fetch(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Sidecar-Secret': SIDECAR_SECRET } });
 const POLICY_READY  = Boolean(process.env.POLICY_MNEMONIC?.trim());
-const BLOCKFROST_READY = Boolean(process.env.BLOCKFROST_API_KEY?.trim());
 const COMPANION_TEST_ENV_KEY = (process.env.COMPANION_TEST_ENV_KEY || '').trim().toUpperCase();
 const UNPAIRED_TRANSFER_ENABLED =
     String(process.env.COMPANION_UNPAIRED_TRANSFER_ENABLED || '').trim().toLowerCase() === 'true';
@@ -146,11 +145,10 @@ await test('GET /sync/token/:unit with bad unit returns 400', async () => {
     expect(r.status === 400, `expected 400 got ${r.status}`);
 });
 
-await test('GET /sync/token/:unit with non-existent asset returns 404 (or 503 when Blockfrost is unconfigured)', async () => {
+await test('GET /sync/token/:unit with non-existent asset returns 404', async () => {
     // 56 zeros is a valid hex unit format but will not exist on-chain
     const r = await fetch(`${BASE}/sync/token/${'0'.repeat(64)}`);
-    const expectedStatus = BLOCKFROST_READY ? 404 : 503;
-    expect(r.status === expectedStatus, `expected ${expectedStatus} got ${r.status}`);
+    expect(r.status === 404, `expected 404 got ${r.status}`);
 });
 
 // -----------------------------------------------------------------------

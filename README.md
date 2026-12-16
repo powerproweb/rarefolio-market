@@ -8,8 +8,8 @@ the main `rarefolio.io` site.
 
 ```powershell
 # 1. Configure
-Copy-Item .env.example .env            # edit with DB creds + BLOCKFROST_API_KEY
-Copy-Item sidecar\.env.example sidecar\.env  # edit with BLOCKFROST_API_KEY + POLICY_MNEMONIC
+Copy-Item .env.example .env            # edit with DB creds
+Copy-Item sidecar\.env.example sidecar\.env  # edit with POLICY_MNEMONIC
 
 # 2. Create DB + run all migrations
 php db/migrate.php
@@ -64,5 +64,5 @@ Behavior notes:
 
 - **PHP 8.1+** — admin dashboard, public API, webhook bridge
 - **MySQL 8 / MariaDB 10.6+** — primary database (12 migrations)
-- **Node.js 20+ / TypeScript** — Cardano sidecar (Mesh SDK, Blockfrost)
+- **Node.js 20+ / TypeScript** — Cardano sidecar (Mesh SDK, Koios)
 - **No Composer dependencies** — pure PHP, no vendor directory

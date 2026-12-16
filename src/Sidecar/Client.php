@@ -150,7 +150,7 @@ final class Client
     }
 
     /**
-     * Submit a signed transaction CBOR via the sidecar (which calls Blockfrost).
+     * Submit a signed transaction CBOR via the sidecar (which calls Koios).
      *
      * @return array<string,mixed>  { tx_hash: string } on success
      */
@@ -177,7 +177,7 @@ final class Client
     }
 
     /**
-     * Ask the sidecar about a specific asset (it will call Blockfrost + decode CIP-25).
+     * Ask the sidecar about a specific asset (it will call Koios + decode CIP-25).
      *
      * @return array<string,mixed>|null
      */

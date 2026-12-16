@@ -10,9 +10,9 @@
  * server-controlled treasury wallet to a collector after settlement.
  */
 import type { Express, Request, Response, NextFunction } from 'express';
-import { MeshTxBuilder, BlockfrostProvider, type UTxO } from '@meshsdk/core';
+import { MeshTxBuilder, type UTxO } from '@meshsdk/core';
 import { z } from 'zod';
-import { bf } from '../lib/blockfrost.js';
+import { chainProvider } from '../lib/koios.js';
 import { getTreasuryWalletForKey } from '../lib/policy.js';
 
 const TransferRequest = z.object({
@@ -30,12 +30,6 @@ const PairTransferRequest = z.object({
     companion_quantity: z.union([z.string(), z.number().int().positive()]).optional(),
     submit:             z.boolean().optional().default(true),
 });
-
-function buildProvider(): BlockfrostProvider {
-    const projectId = process.env.BLOCKFROST_API_KEY;
-    if (!projectId) throw new Error('BLOCKFROST_API_KEY is not set');
-    return new BlockfrostProvider(projectId);
-}
 
 function normAddr(raw: string): string {
     const t = raw.trim();
@@ -94,7 +88,7 @@ export function mountCompanionRoutes(app: Express): void {
             }
             const wallet = getTreasuryWalletForKey(envKey);
             const addr = wallet.getPaymentAddress();
-            const utxos = await buildProvider().fetchAddressUTxOs(addr);
+            const utxos = await chainProvider().fetchAddressUTxOs(addr);
             const balance = lovelaceBalance(utxos);
             res.json({
                 env_key: envKey,
@@ -120,7 +114,7 @@ export function mountCompanionRoutes(app: Express): void {
             const unit = unitRaw;
             const wallet = getTreasuryWalletForKey(envKey);
             const addr = wallet.getPaymentAddress();
-            const utxos = await buildProvider().fetchAddressUTxOs(addr);
+            const utxos = await chainProvider().fetchAddressUTxOs(addr);
             const lovelace = lovelaceBalance(utxos);
             const quantity = unitBalance(utxos, unit);
             res.json({
@@ -161,7 +155,7 @@ export function mountCompanionRoutes(app: Express): void {
 
             const wallet = getTreasuryWalletForKey(envKey);
             const treasuryAddr = wallet.getPaymentAddress();
-            const provider = buildProvider();
+            const provider = chainProvider();
             const utxos = await provider.fetchAddressUTxOs(treasuryAddr);
             if (!utxos || utxos.length === 0) {
                 return res.status(422).json({
@@ -189,7 +183,7 @@ export function mountCompanionRoutes(app: Express): void {
                 });
             }
 
-            const txHash = await bf().txSubmit(signedTx);
+            const txHash = await chainProvider().submitTx(signedTx);
             console.log(
                 `[companion/transfer] env=${envKey} unit=${unit.slice(0, 16)}... ` +
                 `qty=${quantity} to=${recipientAddr.slice(0, 18)}... tx=${txHash}`,
@@ -225,7 +219,7 @@ export function mountCompanionRoutes(app: Express): void {
 
             const wallet = getTreasuryWalletForKey(envKey);
             const treasuryAddr = wallet.getPaymentAddress();
-            const provider = buildProvider();
+            const provider = chainProvider();
             const utxos = await provider.fetchAddressUTxOs(treasuryAddr);
             if (!utxos || utxos.length === 0) {
                 return res.status(422).json({
@@ -259,7 +253,7 @@ export function mountCompanionRoutes(app: Express): void {
                 });
             }
 
-            const txHash = await bf().txSubmit(signedTx);
+            const txHash = await chainProvider().submitTx(signedTx);
             console.log(
                 `[companion/transfer-paired] env=${envKey} nft=${nftUnit.slice(0, 16)}... ` +
                 `companion=${companionUnit.slice(0, 16)}... to=${recipientAddr.slice(0, 18)}... tx=${txHash}`,

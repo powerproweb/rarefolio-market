@@ -4,7 +4,7 @@
  *
  *   php verify.php
  *
- * Checks what can be verified without a running DB, sidecar, or Blockfrost key:
+ * Checks what can be verified without a running DB, or sidecar:
  *   1. Every PHP file in src/ and admin/ has clean syntax.
  *   2. Every SQL migration file is non-empty and contains executable DDL or DML.
  *   3. The CIP-25 validator unit tests pass.
@@ -213,7 +213,7 @@ step('Sidecar TypeScript skeleton exists', function () use ($root) {
         '/sidecar/src/routes/mint.ts',
         '/sidecar/src/routes/asset.ts',
         '/sidecar/src/routes/handle.ts',
-        '/sidecar/src/lib/blockfrost.ts',
+        '/sidecar/src/lib/koios.ts',
     ] as $rel) {
         assertTrue(is_file($root . $rel), "missing $rel");
     }

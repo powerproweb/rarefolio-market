@@ -38,7 +38,7 @@ RateLimit::enforce('payment-prepare');
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 if ($method === 'OPTIONS') { http_response_code(204); exit; }
 
-// Purchases paused: Blockfrost keys are offline until a replacement provider is in.
+// Purchases paused, see src/Sales.php.
 if (Sales::PURCHASES_PAUSED) {
     http_response_code(503);
     header('Content-Type: application/json');

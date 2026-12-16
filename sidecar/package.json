@@ -5,7 +5,7 @@
   "description": "Cardano integration sidecar for the RareFolio marketplace. Handles CIP-25/CIP-68 metadata, tx building, Aiken validator calls, ADA Handle resolution.",
   "type": "module",
   "scripts": {
-    "dev":   "tsx watch src/index.ts",
+    "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit"
@@ -14,7 +14,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@blockfrost/blockfrost-js": "^5.7.0",
     "@meshsdk/core": "1.8.14",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",

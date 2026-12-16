@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use RareFolio\Api\Response;
 use RareFolio\Api\Validator;
-use RareFolio\Blockfrost\Client as BlockfrostClient;
+use RareFolio\Koios\Client as KoiosClient;
 use RareFolio\Config;
 use RareFolio\Db;
 
@@ -453,11 +453,11 @@ function hydrateChainFieldsIfMissing(PDO $pdo, array &$row): void
     }
 
     try {
-        $bf = new BlockfrostClient();
+        $chain = new KoiosClient();
         $unit = $policyId . $assetHex;
-        $asset = $bf->asset($unit);
+        $asset = $chain->asset($unit);
         $fingerprint = is_array($asset) && !empty($asset['fingerprint']) ? (string) $asset['fingerprint'] : null;
-        $owner = $bf->currentOwner($unit);
+        $owner = $chain->currentOwner($unit);
 
         $setParts = [];
         $binds = [':token_id' => (string) $row['rarefolio_token_id']];

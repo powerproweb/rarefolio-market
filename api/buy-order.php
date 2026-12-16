@@ -22,7 +22,7 @@ require_once __DIR__ . '/../src/Api/RateLimit.php';
 require_once __DIR__ . '/../src/Api/HumanCheck.php';
 require_once __DIR__ . '/../src/Cardano/Address.php';
 require_once __DIR__ . '/../src/Sidecar/Client.php';
-require_once __DIR__ . '/../src/Blockfrost/Client.php';
+require_once __DIR__ . '/../src/Koios/Client.php';
 
 use RareFolio\Config;
 use RareFolio\Db;
@@ -31,7 +31,7 @@ use RareFolio\Api\RateLimit;
 use RareFolio\Api\HumanCheck;
 use RareFolio\Cardano\Address;
 use RareFolio\Sidecar\Client as SidecarClient;
-use RareFolio\Blockfrost\Client as BlockfrostClient;
+use RareFolio\Koios\Client as KoiosClient;
 use RareFolio\Sales;
 
 Config::load(__DIR__ . '/../.env');
@@ -41,7 +41,7 @@ RateLimit::enforce('buy-order');
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 if ($method === 'OPTIONS') { http_response_code(204); exit; }
 
-// Purchases paused: Blockfrost keys are offline until a replacement provider is in.
+// Purchases paused, see src/Sales.php.
 if (Sales::PURCHASES_PAUSED) {
     http_response_code(503);
     header('Content-Type: application/json');
@@ -684,13 +684,13 @@ function resolveAssetNameUtf8(string $assetNameUtf8, string $assetNameHex, strin
 function verifyPaymentToSplitWallet(string $txHash, string $splitAddr, int $expectedLovelace, string $buyerAddr): array
 {
     try {
-        $bf = new BlockfrostClient();
+        $chain = new KoiosClient();
     } catch (Throwable $e) {
         throw new RuntimeException('payment verification is not configured', 502, $e);
     }
 
     try {
-        $tx = $bf->tx($txHash);
+        $tx = $chain->tx($txHash);
     } catch (Throwable $e) {
         throw new RuntimeException('payment verification unavailable, chain lookup failed', 502, $e);
     }
@@ -699,7 +699,7 @@ function verifyPaymentToSplitWallet(string $txHash, string $splitAddr, int $expe
     }
 
     try {
-        $utxos = $bf->txUtxos($txHash);
+        $utxos = $chain->txUtxos($txHash);
     } catch (Throwable $e) {
         throw new RuntimeException('payment verification unavailable, transaction outputs lookup failed', 502, $e);
     }

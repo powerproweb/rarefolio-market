@@ -12,7 +12,7 @@
  *   prepare       — ask sidecar /mint/prepare; store response note on the row
  *   prepare_json  — same but returns the sidecar JSON directly (for JS flow)
  *   record_tx     — persist the tx_hash returned from the wallet
- *   confirm       — call Blockfrost tx lookup; if found, move row to `confirmed`
+ *   confirm       — call chain tx lookup; if found, move row to `confirmed`
  *   fail          — move row to `failed` with a message
  *   delete        — delete a draft/failed row
  */
@@ -20,7 +20,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
 
-use RareFolio\Blockfrost\Client as BlockfrostClient;
+use RareFolio\Koios\Client as KoiosClient;
 use RareFolio\Sidecar\Client as SidecarClient;
 
 $isJson = str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'application/json');
@@ -87,8 +87,8 @@ try {
             if (empty($row['tx_hash'])) {
                 respond(['error' => 'no tx_hash to confirm'], 400, $isJson, $id);
             }
-            $bf = new BlockfrostClient();
-            $tx = $bf->tx($row['tx_hash']);
+            $chain = new KoiosClient();
+            $tx = $chain->tx($row['tx_hash']);
             if ($tx === null) {
                 respond(
                     ['ok' => false, 'message' => 'tx not found yet — try again shortly'],
@@ -307,7 +307,7 @@ function upsertQdToken(PDO $pdo, array $row, array $tx): void
  * Silently skips if the table does not exist yet (pre-migration environments).
  *
  * @param array<string,mixed> $row  qd_mint_queue row
- * @param array<string,mixed> $tx   Blockfrost tx response
+ * @param array<string,mixed> $tx   Koios tx response
  */
 function recordMintActivity(PDO $pdo, array $row, array $tx): void
 {

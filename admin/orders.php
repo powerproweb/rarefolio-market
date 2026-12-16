@@ -3,7 +3,7 @@
  * Orders — admin view for pending primary sale orders.
  *
  * Actions:
- *   verify   — check the payment tx on Blockfrost
+ *   verify   — check the payment tx on chain
  *   settle   — mark order settled + update qd_tokens.primary_sale_status
  *   reject   — mark order failed (bad payment / wrong amount)
  */
@@ -11,7 +11,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
 
-use RareFolio\Blockfrost\Client as BlockfrostClient;
+use RareFolio\Koios\Client as KoiosClient;
 use RareFolio\Auth;
 
 // -----------------------------------------------------------------------
@@ -39,8 +39,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $tableExists) {
 
         if ($order) {
             if ($action === 'verify') {
-                $bf = new BlockfrostClient();
-                $tx = $bf->tx($order['order_tx_hash'] ?? '');
+                $chain = new KoiosClient();
+                $tx = $chain->tx($order['order_tx_hash'] ?? '');
                 if ($tx) {
                     $flash = 'Payment verified on-chain. Tx confirmed in block ' . ($tx['block_height'] ?? '?');
                     $pdo->prepare("UPDATE qd_orders SET block_height=?, updated_at=NOW() WHERE id=?")

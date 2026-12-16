@@ -9,22 +9,12 @@
  *   4. Verify every output meets Cardano's minimum UTxO (~1.5 ADA)
  *   5. Build a single multi-output ADA transaction
  *   6. Sign with the split wallet
- *   7. Submit via Blockfrost (optional — set submit=false for dry-run)
+ *   7. Submit via Koios (optional — set submit=false for dry-run)
  */
 
-import { Transaction, BlockfrostProvider, type UTxO } from '@meshsdk/core';
-import { bf }           from './blockfrost.js';
+import { Transaction, type UTxO } from '@meshsdk/core';
+import { chainProvider } from './koios.js';
 import { getSplitWalletForKey } from './policy.js';
-
-// Lazily-built Mesh provider for fetching UTxOs in Mesh's expected shape.
-let _meshProvider: BlockfrostProvider | null = null;
-function meshProvider(): BlockfrostProvider {
-    if (_meshProvider) return _meshProvider;
-    const projectId = process.env.BLOCKFROST_API_KEY;
-    if (!projectId) throw new Error('BLOCKFROST_API_KEY is not set');
-    _meshProvider = new BlockfrostProvider(projectId);
-    return _meshProvider;
-}
 
 // ---------------------------------------------------------------------------
 // Types
@@ -70,7 +60,7 @@ const FEE_BUFFER_LOVELACE = 500_000;   // 0.5 ADA
  * @param envKey       Collection key — reads SPLIT_MNEMONIC_{KEY} from env
  * @param recipients   Recipient list (pcts must sum to 100)
  * @param minLovelace  Skip sweep if balance is below this threshold
- * @param submit       true = broadcast via Blockfrost; false = return cbor_hex only
+ * @param submit       true = broadcast via Koios; false = return cbor_hex only
  */
 export async function runSweep(
     envKey:     string,
@@ -83,9 +73,9 @@ export async function runSweep(
     const walletAddr = wallet.getPaymentAddress();
 
     // ------------------------------------------------------------------
-    // 1. Check balance (fetch UTxOs via BlockfrostProvider — Mesh shape)
+    // 1. Check balance (UTxOs in Mesh shape)
     // ------------------------------------------------------------------
-    const utxos: UTxO[] = await meshProvider().fetchAddressUTxOs(walletAddr);
+    const utxos: UTxO[] = await chainProvider().fetchAddressUTxOs(walletAddr);
     const balanceLovelace = utxos.reduce((sum: number, u: UTxO) => {
         const lovelace = u.output.amount.find((a: { unit: string }) => a.unit === 'lovelace');
         return sum + Number(lovelace?.quantity ?? 0);
@@ -161,7 +151,7 @@ export async function runSweep(
         };
     }
 
-    const txHash = await bf().txSubmit(signedTx);
+    const txHash = await chainProvider().submitTx(signedTx);
     console.log(`[sweep] distributed ${(distributable / 1_000_000).toFixed(6)} ADA ` +
                 `from SPLIT_MNEMONIC_${envKey.toUpperCase()} → tx_hash=${txHash}`);
 
@@ -187,7 +177,7 @@ export async function getSplitBalance(envKey: string): Promise<{
 }> {
     const wallet = getSplitWalletForKey(envKey);
     const addr   = wallet.getPaymentAddress();
-    const utxos: UTxO[]  = await meshProvider().fetchAddressUTxOs(addr);
+    const utxos: UTxO[]  = await chainProvider().fetchAddressUTxOs(addr);
     const balance = utxos.reduce((sum: number, u: UTxO) => {
         const lovelace = u.output.amount.find((a: { unit: string }) => a.unit === 'lovelace');
         return sum + Number(lovelace?.quantity ?? 0);

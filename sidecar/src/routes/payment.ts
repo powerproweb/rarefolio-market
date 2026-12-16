@@ -8,25 +8,15 @@
  * No private keys needed — the sidecar only fetches UTxOs and builds.
  */
 import type { Express, Request, Response, NextFunction } from 'express';
-import { MeshTxBuilder, BlockfrostProvider } from '@meshsdk/core';
+import { MeshTxBuilder } from '@meshsdk/core';
 import { z } from 'zod';
+import { chainProvider, toBech32 } from '../lib/koios.js';
 
 const PaymentRequest = z.object({
     buyer_addr:      z.string().min(10),   // bech32 or hex-CBOR (CIP-30)
     recipient_addr:  z.string().min(10),   // split wallet address (bech32)
     amount_lovelace: z.number().int().positive().min(1_000_000), // min 1 ADA
 });
-
-function buildProvider(): BlockfrostProvider {
-    const projectId = process.env.BLOCKFROST_API_KEY;
-    if (!projectId) throw new Error('BLOCKFROST_API_KEY is not set');
-    return new BlockfrostProvider(projectId);
-}
-
-function normAddr(raw: string): string {
-    const t = raw.trim();
-    return t.startsWith('0x') ? t.slice(2) : t;
-}
 
 export function mountPaymentRoutes(app: Express): void {
 
@@ -54,11 +44,17 @@ export function mountPaymentRoutes(app: Express): void {
         }
 
         const { buyer_addr, recipient_addr, amount_lovelace } = parsed.data;
-        const buyerAddr     = normAddr(buyer_addr);
-        const recipientAddr = normAddr(recipient_addr);
+        let buyerAddr: string;
+        let recipientAddr: string;
+        try {
+            buyerAddr     = toBech32(buyer_addr);
+            recipientAddr = toBech32(recipient_addr);
+        } catch (e) {
+            return res.status(400).json({ error: 'invalid_address', message: (e as Error).message });
+        }
 
         try {
-            const provider = buildProvider();
+            const provider = chainProvider();
 
             // Fetch buyer's UTxOs for input selection
             const utxos = await provider.fetchAddressUTxOs(buyerAddr);

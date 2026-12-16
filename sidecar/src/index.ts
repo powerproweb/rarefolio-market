@@ -3,10 +3,10 @@
  *
  * Routes:
  *   GET  /health                  liveness probe
- *   GET  /asset/:unit             Blockfrost asset lookup + CIP-25 metadata
+ *   GET  /asset/:unit             on-chain asset lookup + CIP-25 metadata
  *   GET  /policy/:policyId/assets all assets under a policy
  *   POST /mint/prepare            build + sign a real Cardano minting tx
- *   POST /mint/submit             submit a signed tx CBOR via Blockfrost
+ *   POST /mint/submit             submit a signed tx CBOR via Koios
  *   GET  /mint/policy-id          derive policy ID from POLICY_MNEMONIC
  *   GET  /sync/token/:unit        current owner lookup for a single asset
  *   GET  /sync/policy/:policyId   bulk ownership sync for a full policy
@@ -91,7 +91,4 @@ const port = Number(process.env.PORT ?? 4000);
 app.listen(port, '127.0.0.1', () => {
     console.log(`[sidecar] listening on http://127.0.0.1:${port}`);
     console.log(`[sidecar] network=${process.env.BLOCKFROST_NETWORK ?? 'preprod'}`);
-    if (!process.env.BLOCKFROST_API_KEY) {
-        console.warn('[sidecar] WARNING: BLOCKFROST_API_KEY is not set — calls will fail.');
-    }
 });

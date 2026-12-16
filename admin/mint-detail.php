@@ -6,7 +6,7 @@
  *   - Prepare payload (sidecar /mint/prepare) and render in JSON viewer
  *   - Mark signed (stub, until Phase 2 tx builder)
  *   - Mark submitted (stub)
- *   - Mark confirmed (calls Blockfrost tx lookup when tx_hash present)
+ *   - Mark confirmed (calls chain tx lookup when tx_hash present)
  *   - Mark failed
  *   - Delete draft
  */
@@ -134,7 +134,7 @@ require __DIR__ . '/includes/header.php';
  * Step 2  "Submit":
  *   Calls POST /admin/mint-action.php (action=submit_json) with the cbor_hex.
  *   The PHP proxies to the sidecar POST /mint/submit, which broadcasts via
- *   Blockfrost.  Response: { tx_hash }.  tx_hash is then recorded server-side.
+ *   Koios.  Response: { tx_hash }.  tx_hash is then recorded server-side.
  *
  * (Legacy CIP-30 path: if you ever want the admin wallet to sign instead,
  *  wire api.signTx(cbor_hex, false) before the submit step.)

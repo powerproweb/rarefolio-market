@@ -53,8 +53,8 @@ final class Address
     }
 
     /**
-     * Where the NFT may be delivered for this payment tx (Blockfrost
-     * /txs/{hash}/utxos shape), or null when the buyer's wallet did not pay.
+     * Where the NFT may be delivered for this payment tx (the
+     * Koios\Client::txUtxos() shape), or null when the buyer's wallet did not pay.
      * A payment-key match returns $buyerAddr. A stake-only match (HD wallet,
      * other address index) returns the spent input's own address, never the
      * client-supplied one, so a mixed address built by a front-runner gains

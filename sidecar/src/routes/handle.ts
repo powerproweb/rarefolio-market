@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { bf } from '../lib/blockfrost.js';
+import { fetchOwner, network as chainNetwork } from '../lib/koios.js';
 
 /**
  * ADA Handle resolution.
@@ -21,7 +21,7 @@ export function mountHandleRoutes(app: Express): void {
                 return res.status(400).json({ error: 'invalid handle format' });
             }
 
-            const network = process.env.BLOCKFROST_NETWORK ?? 'preprod';
+            const network = chainNetwork();
             if (network !== 'mainnet') {
                 // ADA Handle is mainnet-only; return a clear signal
                 return res.json({
@@ -32,13 +32,12 @@ export function mountHandleRoutes(app: Express): void {
             }
 
             const unit = HANDLE_POLICY_MAINNET + Buffer.from(normalized, 'utf8').toString('hex');
-            const holders = await bf().assetsAddresses(unit).catch(() => []);
-            const current = holders.find((h) => Number(h.quantity) > 0);
+            const owner = await fetchOwner(unit);
 
             res.json({
                 handle: normalized,
                 unit,
-                resolved_addr: current?.address ?? null,
+                resolved_addr: owner,
             });
         } catch (err) {
             next(err);

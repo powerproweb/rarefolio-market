@@ -6,9 +6,9 @@ namespace RareFolio;
 /**
  * Purchase kill switch.
  *
- * Blockfrost (the Cardano chain provider) is shutting down, so its keys were
- * pulled from the live .env files on 2026-12-08 and buying is off until a
- * replacement provider is wired in. Flip PURCHASES_PAUSED to false only then.
+ * Buying was turned off on 2026-12-08, when Blockfrost announced it was closing.
+ * Koios replaced it on 2026-12-16. Buying stays off until the owner says to
+ * reopen it, and a real test purchase has been made first.
  */
 final class Sales
 {

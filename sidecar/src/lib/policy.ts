@@ -18,11 +18,11 @@
 
 import {
     AppWallet,
-    BlockfrostProvider,
     deserializeAddress,
     resolveNativeScriptHash,
     type NativeScript,
 } from '@meshsdk/core';
+import { chainProvider } from './koios.js';
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -34,12 +34,6 @@ function networkId(): 0 | 1 {
 
 export function hasMnemonicInEnv(envVarName: string): boolean {
     return Boolean((process.env[envVarName] ?? '').trim());
-}
-
-function buildProvider(): BlockfrostProvider {
-    const projectId = process.env.BLOCKFROST_API_KEY;
-    if (!projectId) throw new Error('BLOCKFROST_API_KEY is not set');
-    return new BlockfrostProvider(projectId);
 }
 
 function readMnemonic(envVarName: string): string[] {
@@ -62,7 +56,7 @@ const _walletCache = new Map<string, AppWallet>();
 
 function getOrBuildWallet(envVarName: string): AppWallet {
     if (_walletCache.has(envVarName)) return _walletCache.get(envVarName)!;
-    const provider = buildProvider();
+    const provider = chainProvider();
     const wallet = new AppWallet({
         networkId: networkId(),
         fetcher:   provider,

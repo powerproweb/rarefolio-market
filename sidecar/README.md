@@ -7,7 +7,7 @@ application can stay agnostic of tx building and chain SDKs.
 
 ```bash
 cp .env.example .env
-# edit .env: set BLOCKFROST_API_KEY at minimum
+# edit .env: set SIDECAR_SHARED_SECRET at minimum
 
 npm install
 npm run dev
@@ -19,7 +19,7 @@ npm run dev
 | Method | Path                          | Purpose                                      |
 |--------|-------------------------------|----------------------------------------------|
 | GET    | `/health`                     | Liveness probe                                |
-| GET    | `/asset/:unit`                | Blockfrost asset lookup + current owner       |
+| GET    | `/asset/:unit`                | On-chain asset lookup + current owner       |
 | GET    | `/policy/:policyId/assets`    | Paginate all assets in a policy               |
 | POST   | `/mint/prepare`               | Phase 1 stub: returns mint payload shape      |
 | GET    | `/handle/:handle`             | ADA Handle -> address resolution (mainnet)    |

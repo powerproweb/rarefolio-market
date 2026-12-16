@@ -6,7 +6,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
 
-use RareFolio\Blockfrost\Client as BlockfrostClient;
+use RareFolio\Koios\Client as KoiosClient;
 use RareFolio\Sidecar\Client as SidecarClient;
 
 $counts = $pdo->query(
@@ -58,15 +58,15 @@ if (tableExists($pdo, 'qd_collections') && tableExists($pdo, 'qd_tokens')) {
             LIMIT 3
         ");
 
-        $bfClients = [];
-        $getClient = static function (string $network) use (&$bfClients): BlockfrostClient {
-            if (!isset($bfClients[$network])) {
-                $bfClients[$network] = new BlockfrostClient($network);
+        $chainClients = [];
+        $getClient = static function (string $network) use (&$chainClients): KoiosClient {
+            if (!isset($chainClients[$network])) {
+                $chainClients[$network] = new KoiosClient($network);
             }
-            return $bfClients[$network];
+            return $chainClients[$network];
         };
 
-        $txExistsOn = static function (?BlockfrostClient $client, string $txHash, ?string &$error): bool {
+        $txExistsOn = static function (?KoiosClient $client, string $txHash, ?string &$error): bool {
             if ($client === null) {
                 return false;
             }
@@ -149,7 +149,7 @@ if (tableExists($pdo, 'qd_collections') && tableExists($pdo, 'qd_tokens')) {
             if ($sampleCount > 0) {
                 if ($declaredClientError !== null) {
                     $severity = $promoteSeverity($severity, 'error');
-                    $reasons[] = "cannot initialize Blockfrost client for declared network: $declaredClientError";
+                    $reasons[] = "cannot initialize Koios client for declared network: $declaredClientError";
                 } elseif ($declaredProbeError !== null) {
                     $severity = $promoteSeverity($severity, 'error');
                     $reasons[] = "declared-network tx verification failed: $declaredProbeError";

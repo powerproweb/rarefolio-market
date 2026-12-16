@@ -10,7 +10,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../src/Config.php';
 require_once __DIR__ . '/../../src/Db.php';
-require_once __DIR__ . '/../../src/Blockfrost/Client.php';
+require_once __DIR__ . '/../../src/Koios/Client.php';
 require_once __DIR__ . '/../../src/Cip25/Validator.php';
 require_once __DIR__ . '/../../src/Sidecar/Client.php';
 require_once __DIR__ . '/auth.php';

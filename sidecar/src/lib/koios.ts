@@ -12,6 +12,7 @@ import { KoiosProvider, cst, type UTxO } from '@meshsdk/core';
 
 const PAGE_SIZE  = 1000;   // Koios returns at most 1000 rows per call
 const TIMEOUT_MS = 24_000;
+const RETRY_WAITS_MS = [800, 2400];   // Koios sheds load with short 429 and 504 bursts
 
 const HOSTS = { mainnet: 'api', preprod: 'preprod', preview: 'preview' } as const;
 type Network = keyof typeof HOSTS;
@@ -33,7 +34,7 @@ function token(): string | undefined {
     return process.env.KOIOS_API_TOKEN?.trim() || undefined;
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<any> {
+async function requestOnce(path: string, init: RequestInit = {}): Promise<any> {
     const auth = token();
     const headers: Record<string, string> = {
         Accept: 'application/json',
@@ -57,6 +58,20 @@ async function request(path: string, init: RequestInit = {}): Promise<any> {
         return JSON.parse(text);
     } catch {
         throw new KoiosError(`Koios returned non-JSON for ${label}`, 502);
+    }
+}
+
+/** For lookups only. A send must never be repeated automatically. */
+async function request(path: string, init: RequestInit = {}): Promise<any> {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await requestOnce(path, init);
+        } catch (e) {
+            const wait = RETRY_WAITS_MS[attempt];
+            const busy = e instanceof KoiosError && [429, 502, 503, 504].includes(e.status_code);
+            if (!busy || wait === undefined) throw e;
+            await new Promise((done) => setTimeout(done, wait));
+        }
     }
 }
 
@@ -111,7 +126,7 @@ class StrictKoiosProvider extends KoiosProvider {
 
     async submitTx(cborHex: string): Promise<string> {
         if (!/^([0-9a-f]{2})+$/i.test(cborHex)) throw new Error('signed transaction is not hex');
-        const hash = await request('submittx', {
+        const hash = await requestOnce('submittx', {
             method: 'POST',
             headers: { 'Content-Type': 'application/cbor' },
             body: Buffer.from(cborHex, 'hex'),

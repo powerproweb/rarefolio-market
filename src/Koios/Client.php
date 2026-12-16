@@ -15,6 +15,9 @@ use RuntimeException;
  */
 final class Client
 {
+    /** Koios sheds load with short 429 and 504 bursts. */
+    private const RETRY_WAITS_MS = [800, 2400];
+
     private string $baseUrl;
     private string $token;
 
@@ -220,8 +223,12 @@ final class Client
             $options[CURLOPT_POSTFIELDS] = json_encode($body, JSON_THROW_ON_ERROR);
         }
         curl_setopt_array($ch, $options + [CURLOPT_HTTPHEADER => $headers]);
-        $response = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        for ($attempt = 0; ; $attempt++) {
+            $response = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            if (!in_array($code, [429, 502, 503, 504], true) || !isset(self::RETRY_WAITS_MS[$attempt])) break;
+            usleep(self::RETRY_WAITS_MS[$attempt] * 1000);
+        }
         $err  = curl_error($ch);
         curl_close($ch);
 

@@ -12,7 +12,7 @@
  *   7. Submit via Koios (optional — set submit=false for dry-run)
  */
 
-import { Transaction, type UTxO } from '@meshsdk/core';
+import { MeshTxBuilder, type UTxO } from '@meshsdk/core';
 import { chainProvider } from './koios.js';
 import { getSplitWalletForKey } from './policy.js';
 
@@ -47,8 +47,9 @@ export interface SweepResult {
 // Cardano minimum lovelace per pure-ADA UTxO output (~1.2–2 ADA depending on era)
 const MIN_OUTPUT_LOVELACE = 1_500_000;
 
-// Conservative fee buffer deducted before distributing
-const FEE_BUFFER_LOVELACE = 500_000;   // 0.5 ADA
+// Left in the wallet by every sweep: the network fee, plus change that has to
+// clear Cardano's ~1 ADA minimum output.
+const RESERVE_LOVELACE = 1_600_000;   // 1.6 ADA
 
 // ---------------------------------------------------------------------------
 // Core sweep function
@@ -75,7 +76,9 @@ export async function runSweep(
     // ------------------------------------------------------------------
     // 1. Check balance (UTxOs in Mesh shape)
     // ------------------------------------------------------------------
-    const utxos: UTxO[] = await chainProvider().fetchAddressUTxOs(walletAddr);
+    // Only plain ADA is swept, so NFTs in the same wallet are never spent.
+    const utxos: UTxO[] = (await chainProvider().fetchAddressUTxOs(walletAddr))
+        .filter((u) => !u.output.scriptRef && u.output.amount.every((a) => a.unit === 'lovelace'));
     const balanceLovelace = utxos.reduce((sum: number, u: UTxO) => {
         const lovelace = u.output.amount.find((a: { unit: string }) => a.unit === 'lovelace');
         return sum + Number(lovelace?.quantity ?? 0);
@@ -105,7 +108,7 @@ export async function runSweep(
     // ------------------------------------------------------------------
     // 3. Calculate distributions
     // ------------------------------------------------------------------
-    const distributable = balanceLovelace - FEE_BUFFER_LOVELACE;
+    const distributable = balanceLovelace - RESERVE_LOVELACE;
 
     const distributions: Distribution[] = recipients.map(r => ({
         addr:     r.addr,
@@ -127,14 +130,15 @@ export async function runSweep(
     // ------------------------------------------------------------------
     // 4. Build transaction
     // ------------------------------------------------------------------
-    // AppWallet implements IInitiator at runtime but 1.8.x type decls don't declare it;
-    // cast to any to unblock tsc. Runtime behaviour is correct.
-    const tx = new Transaction({ initiator: wallet as any });
+    const txBuilder = new MeshTxBuilder({ fetcher: chainProvider() });
     for (const d of distributions) {
-        tx.sendLovelace(d.addr, String(d.lovelace));
+        txBuilder.txOut(d.addr, [{ unit: 'lovelace', quantity: String(d.lovelace) }]);
     }
-
-    const unsignedTx = await tx.build();
+    // The trailing 0 (no reference script) stops Mesh looking every input up again.
+    for (const u of utxos) {
+        txBuilder.txIn(u.input.txHash, u.input.outputIndex, u.output.amount, u.output.address, 0);
+    }
+    const unsignedTx = await txBuilder.changeAddress(walletAddr).complete();
     const signedTx   = await wallet.signTx(unsignedTx);
 
     // ------------------------------------------------------------------
